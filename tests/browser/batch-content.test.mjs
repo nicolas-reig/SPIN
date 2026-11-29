@@ -107,9 +107,11 @@ for (const [name, viewport] of [
         try {
             await page.goto(`${origin}/index.html?webgl=1&floor=${floor}`);
             if (mobile) {
-                await page.getByRole('button', { name: 'Select multiple exhibits' }).tap();
+                assert.equal(await page.getByRole('button', { name: 'Select multiple exhibits' }).count(), 0);
                 await row(first).tap();
-                await row(second).tap();
+                await page.waitForFunction(() => document.body.dataset.view === 'detail');
+                await list.tap();
+                await row(second).press('Shift+Enter');
                 assert.match(await detail.textContent(), /2 selected/);
                 await detail.tap();
             } else {
@@ -143,8 +145,10 @@ for (const [name, viewport] of [
             if (mobile) {
                 await list.tap();
                 await row(first).tap();
+                await page.waitForFunction(() => document.body.dataset.view === 'detail');
+                await list.tap();
                 assert.equal(await selected.count(), 1);
-                await row(first).tap();
+                await row(second).press('Shift+Enter');
                 await detail.tap();
             } else {
                 await row(first).click();

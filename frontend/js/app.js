@@ -1,7 +1,7 @@
 import { WallEditor } from './wall-editor.js';
 import { installControlMotion } from './control-motion.js';
 import {
-    Api,
+    Api, submissionId,
     uid
 } from './api.js';
 import {
@@ -75,7 +75,7 @@ let snapshot = null,
     noticeTimer, noticeClearTimer;
 let creation = null, creationOpen = false, editConflict = null;
 let editSelection = new Set();
-let contentSelection = new Set(), selectingContent = false;
+let contentSelection = new Set();
 let hardwareSelection = [];
 let transformSpace = 'local';
 let numberDrag;
@@ -522,8 +522,7 @@ function renderSidebar() {
     ];
     $('#sidebar').setAttribute('aria-label', t(wallActive() ? 'wallsOnFloor' : 'exhibits'));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') :
-            `<button type="button" class="quiet content-select-toggle" data-action="toggleContentSelection" aria-label="${esc(t('selectMultiple'))}" aria-controls="exhibit-list" aria-pressed="${selectingContent}" title="${esc(t('multiSelectHint'))}">${icon('layers')}<span>${esc(t('selectShort'))}</span></button>`}</div>
+        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') : ''}</div>
         <div class="search-row">
             <div class="searchbox">
                 ${icon('search', 'search-icon')}
@@ -675,17 +674,11 @@ function renderList() {
     fitSidebar();
 }
 
-function setContentSelectionMode(value) {
-    selectingContent = value;
-    $('[data-action=toggleContentSelection]')?.setAttribute('aria-pressed', String(value));
-}
-
 function clearContentSelection() {
-    setContentSelectionMode(false);
     const wasDetail = view === 'detail';
     select(null);
     if (wasDetail) setView('list');
-    $('[data-action=toggleContentSelection]')?.focus({ preventScroll: true });
+    $('#search')?.focus({ preventScroll: true });
 }
 
 function updateMapHelp() {
@@ -794,7 +787,6 @@ async function updateMap(reset = false) {
 
 async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other') {
     if (!snapshot || editSave?.saving) return;
-    extend ||= !edit && selectingContent && ['sidebar', 'viewport'].includes(origin);
     const clicked = data().exhibits.find(record => record.id === id);
     if (wallActive() || extend && !clicked) return;
     if (!extend && id && selected === id && (!clicked?.floorId || clicked.floorId === floorId) &&
@@ -869,7 +861,7 @@ function changeFloor(id) {
     floorId = id;
     hardwareSelection = [];
     const e = exhibit();
-    if (e?.floorId !== id && (edit || !selectingContent && !isContentBatch())) {
+    if (e?.floorId !== id && (edit || !isContentBatch())) {
         selected = null;
         selectionIds().clear();
     }
@@ -1177,7 +1169,7 @@ function renderLinks(element, links, batch) {
             form.querySelector('#link-url').value = url;
             if (batch) {
                 const submission = JSON.stringify([title, url, description]);
-                if (draft.submission !== submission) draft.requestId = uid();
+                draft.requestId = submissionId(draft.requestId, draft.submission, submission);
                 draft.submission = submission;
                 persistLinks();
             }
@@ -1421,7 +1413,7 @@ async function postNote(id) {
         d.images.forEach(image => { image.id = uid(); });
     }
     const submission = JSON.stringify([d.body, signature, d.status, d.images.map(image => image.id), d.existingImages]);
-    if (d.submission && d.submission !== submission) d.requestId = uid();
+    d.requestId = submissionId(d.requestId, d.submission ?? submission, submission);
     d.submission = submission;
     d.submissionSignature = signature;
     persistDrafts();
@@ -1651,7 +1643,6 @@ function render({ origin = 'other' } = {}) {
         if (selected && !editSelection.size) editSelection.add(selected);
         if (editSelection.size && !editSelection.has(selected)) selected = [...editSelection][0];
         contentSelection.clear();
-        selectingContent = false;
     } else {
         editSelection.clear();
         contentSelection = new Set([...contentSelection].filter(id => available.has(id)));
@@ -2653,7 +2644,6 @@ const actions = {
     },
     refresh,
     enterEdit,
-    toggleContentSelection: () => setContentSelectionMode(!selectingContent),
     clearContentSelection,
     resumeNote: () => { drafts[selected].readOnly = false; renderPanel(); },
     backToNote: () => { drafts[selected].readOnly = true; persistDrafts(); renderPanel(); },
@@ -2863,7 +2853,7 @@ document.addEventListener('keydown', async event => {
         if (editConflict?.open) { event.preventDefault(); actions.cancelConflict(); return; }
         if (edit && gizmo) { event.preventDefault(); gizmo = ''; syncEditTools(); renderMapUI(); return; }
         if (!typing && !event.target.closest('.status-picker, .selection-menu')) {
-            if (selectingContent || isContentBatch()) clearContentSelection();
+            if (isContentBatch()) clearContentSelection();
             else select(null);
         }
     }

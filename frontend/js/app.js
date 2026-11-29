@@ -1002,7 +1002,7 @@ function renderPanel() {
         el.innerHTML = (inline ? '' : slot) + notes.map(({ record, note }) => {
             const card = noteHTML(note, record, batch);
             if (!inline || note.id !== editingNote) return card;
-            return slot + (drafts[id]?.readOnly ? card : '');
+            return slot;
         }).join('');
         if (!drafts[id]) {
             drafts[id] = newDraft(batch ? {} : e);
@@ -1157,15 +1157,10 @@ function renderComposer() {
     const id = composerKey(), batch = isContentBatch();
     const d = drafts[id];
     if (!d) return;
-    if (d.readOnly) {
-        $('#composer-slot').innerHTML = iconButton('continueEdit', 'resumeNote', 'pencil-line');
-        return;
-    }
     const active = batch || d.open || Boolean(d.body || d.images.length || d.noteId);
     const submitLabel = t(d.saving ? 'saving' : d.noteId ? 'save' : batch ? 'postToSelection' : 'postShort');
     $('#composer-slot').innerHTML = `
-        <form class="composer ${active ? 'composing' : ''}" id="note-form" novalidate>
-            ${d.noteId ? `<div class="composer-correction row between">${iconButton('backToNote', 'backToNote', 'arrow-left')}${button('cancel', 'discardDraft', 'quiet')}</div>` : ''}
+        <form class="composer ${active ? 'composing' : ''} ${d.noteId ? 'note-correction-form' : ''}" id="note-form" novalidate>
             <div id="note-editor" class="note-body"></div>
             <div class="composer-expanded" ${active ? '' : 'hidden'}>
                 <div class="attachments">
@@ -1178,12 +1173,14 @@ function renderComposer() {
                         <button type="button" class="icon-button photo-button" id="add-note-image" aria-label="${esc(t('photo'))}" title="${esc(t('photoHint'))}">${icon('image-plus')}</button>
                         <input type="file" id="note-image" hidden accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple>
                     </div>
-                    <button class="primary post-button" type="submit">${esc(submitLabel)}</button>
+                    ${d.noteId ? '' : `<button class="primary post-button" type="submit">${esc(submitLabel)}</button>`}
                 </div>
+                ${d.noteId ? `<div class="row between correction-actions" ${d.signing ? 'hidden' : ''}>
+                    ${button('cancel', 'discardDraft', 'quiet')}<button type="submit" class="primary">${esc(submitLabel)}</button></div>` : `
                 <div class="composer-secondary" ${d.signing ? 'hidden' : ''}>
                     <span class="draft-label" title="${esc(t('draftScope'))}">${esc(t('draftShort'))}</span>
-                    <details class="note-options"><summary class="icon-button" title="${esc(t('more'))}" aria-label="${esc(t('more'))}">${icon('ellipsis')}</summary><div class="popover">${d.noteId || batch ? '' : `<label for="note-status">${esc(t('status'))}</label><select id="note-status">${statusOptions(d.status, true)}</select>`}${button('discardDraft', 'discardDraft', 'quiet danger')}</div></details>
-                </div>
+                    <details class="note-options"><summary class="icon-button" title="${esc(t('more'))}" aria-label="${esc(t('more'))}">${icon('ellipsis')}</summary><div class="popover">${batch ? '' : `<label for="note-status">${esc(t('status'))}</label><select id="note-status">${statusOptions(d.status, true)}</select>`}${button('discardDraft', 'discardDraft', 'quiet danger')}</div></details>
+                </div>`}
             </div>
             ${d.readingImages ? `<p class="muted small" role="status">${esc(t('addingImages'))}</p>` : ''}
             ${d.signing ? `
@@ -2555,8 +2552,6 @@ const actions = {
     refresh,
     enterEdit,
     clearContentSelection,
-    resumeNote: () => { drafts[selected].readOnly = false; renderPanel(); },
-    backToNote: () => { drafts[selected].readOnly = true; persistDrafts(); renderPanel(); },
     discardDraft: () => discardComposer('notes'),
     restoreDraft: restoreComposer,
     cancelCreation,

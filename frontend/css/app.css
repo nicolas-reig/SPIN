@@ -1324,11 +1324,6 @@ button.map-top-circle {
     top: calc(100% + 6px);
 }
 
-.composer-correction {
-    color: var(--muted);
-    font-size: .8125rem;
-    margin-bottom: 8px;
-}
 
 .signature-step {
     padding-top: 15px;
@@ -2103,10 +2098,6 @@ button, summary, select, label, .exhibit-row, .tabs, #map-heading,
     max-height: 360px;
 }
 
-.composer-correction button {
-    font-size: .75rem;
-    padding: 5px 0;
-}
 
 .exhibit-entry {
     position: relative;
@@ -3612,3 +3603,7 @@ body.editing .exhibit-entry.active .icon-button.danger {
         transition-duration: 70ms;
     }
 }
+
+.note-correction-form { padding: 12px 16px; }
+.note-correction-form .composer-tools { justify-content: flex-start; }
+.correction-actions { margin-top: 12px; }

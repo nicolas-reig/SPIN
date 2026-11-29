@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/Walls.php';
+
 final class ApiError extends RuntimeException
 {
     public function __construct(
@@ -435,7 +437,8 @@ final class Store
         foreach ($this->floorDirectories() as $id) {
             $entry = $labels[$id] ?? [];
             $entry = is_array($entry) ? $entry : ['de' => $entry, 'en' => $entry];
-            $floors[] = [
+            $wallData = Walls::read($this->path($this->assets, 'Floors/' . $id . '/walls.svg'));
+            $floors[] = $wallData + [
                 'id' => $id,
                 'names' => [
                     'de' => is_string($entry['de'] ?? null) && trim($entry['de']) !== '' ? $entry['de'] : $id,
@@ -448,7 +451,7 @@ final class Store
                 'lastEditedBy' => is_string($entry['lastEditedBy'] ?? null) ? $entry['lastEditedBy'] : '',
                 'revision' => hash('sha256', json_encode($entry))
             ];
-            $structureParts[] = 'floor:' . $id;
+            $structureParts[] = 'floor:' . $id . ':' . ($wallData['wallsRevision'] ?? '');
         }
         $floorIds = array_column($floors, 'id');
         $exhibits = [];
@@ -570,6 +573,17 @@ final class Store
         foreach ($changes as $change) {
             $kind = $change['kind'] ?? '';
             $op = $change['op'] ?? '';
+            if ($kind === 'walls') {
+                $id = self::floorId($change['id'] ?? null);
+                $floor = current(array_filter($snapshot['floors'], fn($item) => $item['id'] === $id));
+                if (!$floor || $op !== 'put' || isset($seen['walls:' . $id]) || !empty($floor['wallsInvalid'])) {
+                    throw new ApiError('invalidWalls');
+                }
+                if (($change['baseRevision'] ?? null) !== $floor['wallsRevision']) throw new ApiError('conflict', 409);
+                $seen['walls:' . $id] = true;
+                $operations[] = ['putWalls', $id, Walls::svg($change['record'] ?? null, $signature)];
+                continue;
+            }
             if ($kind === 'floors') {
                 throw new ApiError('assetsReadOnly');
             }
@@ -644,6 +658,8 @@ final class Store
             [$op, $id] = $operation;
             if ($op === 'deleteExhibit') {
                 $this->files->removeTree($this->path($this->exhibits, $id));
+            } elseif ($op === 'putWalls') {
+                $this->files->write($this->path($this->assets, 'Floors/' . $id . '/walls.svg'), $operation[2]);
             }
         }
         $staged = [];
@@ -696,7 +712,7 @@ final class Store
             }
             return ['saved' => true, 'requestId' => $payload['requestId'], 'snapshot' => $this->snapshot()];
         });
-        if ($action === 'structure' && array_filter($payload['changes'] ?? [], fn($change) => !empty($change['joins']))) {
+        if ($action === 'structure' && array_filter($payload['changes'] ?? [], fn($change) => !empty($change['joins']) || ($change['kind'] ?? '') === 'walls')) {
             try { $requests->remember($payload['requestId'], $fingerprint); }
             catch (Throwable $error) { error_log('Save receipt unavailable: ' . $error->getMessage()); }
         }

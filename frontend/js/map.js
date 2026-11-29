@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { pass, vec4 } from 'three/tsl';
+import { pass, renderOutput, rtt, vec4 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import {
@@ -283,21 +283,30 @@ export class MapView {
             const occlusion = ao(color.getTextureNode('depth'), null, camera);
             occlusion.resolutionScale = .5;
             const beauty = color.getTextureNode('output');
-            const post = new THREE.PostProcessing(renderer, fxaa(vec4(beauty.rgb.mul(occlusion.getTextureNode().r), beauty.a)));
-            this.perspectiveAO = { camera, color, occlusion, post };
+            const shaded = vec4(beauty.rgb.mul(occlusion.getTextureNode().r), beauty.a);
+            // FXAA expects display colors. Apply tone mapping and sRGB encoding once.
+            const frame = rtt(renderOutput(shaded, renderer.toneMapping, renderer.outputColorSpace));
+            const post = new THREE.PostProcessing(renderer, fxaa(frame));
+            post.outputColorTransform = false;
+            this.perspectiveAO = { camera, color, occlusion, frame, post };
         }
         const { toneMapping, outputColorSpace } = renderer;
+        const xrEnabled = renderer.xr.enabled;
+        const target = renderer.getRenderTarget();
         try {
             this.perspectiveAO.post.render();
         } finally {
             renderer.toneMapping = toneMapping;
             renderer.outputColorSpace = outputColorSpace;
+            renderer.xr.enabled = xrEnabled;
+            renderer.setRenderTarget(target);
         }
     }
     disposePerspectiveAO() {
         const effects = this.perspectiveAO;
         if (!effects) return;
         effects.post.dispose();
+        effects.frame.renderTarget.dispose();
         effects.occlusion.dispose();
         effects.color.dispose();
         this.perspectiveAO = null;

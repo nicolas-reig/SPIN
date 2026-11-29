@@ -522,7 +522,7 @@ function renderSidebar() {
     ];
     $('#sidebar').setAttribute('aria-label', t(wallActive() ? 'wallsOnFloor' : 'exhibits'));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t(wallActive() ? 'wallsOnFloor' : 'exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') :
+        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') :
             `<button type="button" class="quiet content-select-toggle" data-action="toggleContentSelection" aria-label="${esc(t('selectMultiple'))}" aria-controls="exhibit-list" aria-pressed="${selectingContent}" title="${esc(t('multiSelectHint'))}">${icon('layers')}<span>${esc(t('selectShort'))}</span></button>`}</div>
         <div class="search-row">
             <div class="searchbox">
@@ -557,6 +557,7 @@ function renderSidebar() {
                 ${appMenu()}
             </div>
         </div>`;
+    if (wallActive()) $('#sidebar h2').textContent = t('wallsOnFloor');
     $('#search').addEventListener('input', e => {
         query = e.target.value;
         renderList();
@@ -792,10 +793,10 @@ async function updateMap(reset = false) {
 }
 
 async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other') {
-    if (!snapshot || editSave?.saving || wallActive()) return;
+    if (!snapshot || editSave?.saving) return;
     extend ||= !edit && selectingContent && ['sidebar', 'viewport'].includes(origin);
     const clicked = data().exhibits.find(record => record.id === id);
-    if (extend && !clicked) return;
+    if (wallActive() || extend && !clicked) return;
     if (!extend && id && selected === id && (!clicked?.floorId || clicked.floorId === floorId) &&
         !creationOpen && !editConflict?.open && selectionIds().size === 1 && (!edit || (
         hardware ? hardwareSelection.length === 1 && hardwareSelection[0].instanceIndex === instanceIndex : !hardwareSelection.length || exhibit()?.models.length === 1
@@ -2642,6 +2643,8 @@ function setEditTool(tool) {
 }
 
 const actions = {
+    'wallEditor:on': () => switchWallEditor(true),
+    'wallEditor:off': () => switchWallEditor(false),
     settings: () => {
         const url = new URL('settings.html', location.href);
         url.searchParams.set('return', location.pathname + location.search + location.hash);
@@ -2650,8 +2653,6 @@ const actions = {
     },
     refresh,
     enterEdit,
-    'wallEditor:on': () => switchWallEditor(true),
-    'wallEditor:off': () => switchWallEditor(false),
     toggleContentSelection: () => setContentSelectionMode(!selectingContent),
     clearContentSelection,
     resumeNote: () => { drafts[selected].readOnly = false; renderPanel(); },

@@ -2964,6 +2964,10 @@ body.editing .exhibit-entry.active .icon-button.danger {
     font-weight: 500;
 }
 
+.instance-header > .item-actions { margin-left: auto; }
+.instance-name { flex: 0 1 auto; overflow-wrap: anywhere; }
+.instance-rename { flex: none; }
+
 .instance-name small {
     color: var(--muted);
 }

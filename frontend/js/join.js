@@ -27,7 +27,7 @@ export function joinExhibits(records, targetId) {
             try { ({ transform } = decomposeTransform(world, new Quaternion().setFromEuler(new Euler(...instance.transform.rotation.map(MathUtils.degToRad))))); }
             catch (error) { throw Error(error.message === 'transformShear' ? 'joinUnevenScale' : error.message); }
             if (!validTransform(transform)) throw Error('invalidTransform');
-            joined.models.push({ model: instance.model, transform });
+            joined.models.push({ ...instance, transform });
         }
     }
     joined.floorId = [...floors][0] || target.floorId;

@@ -1,6 +1,6 @@
 import { installControlMotion } from './control-motion.js';
 import {
-    Api,
+    Api, submissionId,
     uid
 } from './api.js';
 import {
@@ -1092,7 +1092,7 @@ function renderLinks(element, links, batch) {
             form.querySelector('#link-url').value = url;
             if (batch) {
                 const submission = JSON.stringify([title, url, description]);
-                if (draft.submission !== submission) draft.requestId = uid();
+                draft.requestId = submissionId(draft.requestId, draft.submission, submission);
                 draft.submission = submission;
                 persistLinks();
             }
@@ -1336,7 +1336,7 @@ async function postNote(id) {
         d.images.forEach(image => { image.id = uid(); });
     }
     const submission = JSON.stringify([d.body, signature, d.status, d.images.map(image => image.id), d.existingImages]);
-    if (d.submission && d.submission !== submission) d.requestId = uid();
+    d.requestId = submissionId(d.requestId, d.submission ?? submission, submission);
     d.submission = submission;
     d.submissionSignature = signature;
     persistDrafts();

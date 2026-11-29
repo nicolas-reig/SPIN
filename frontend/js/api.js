@@ -67,6 +67,11 @@ export class Api {
         return result;
     }
 }
+export function submissionId(requestId, previous, current) {
+    return previous === current && typeof requestId === 'string' && requestId.length >= 8 && requestId.length <= 80 && !/[^a-zA-Z0-9_-]/.test(requestId)
+        ? requestId : uid();
+}
+
 export function uid() {
     if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
     const bytes = crypto.getRandomValues(new Uint8Array(16));

@@ -42,6 +42,7 @@ export class MapView {
         overlayPreferences = {},
         onSelect = () => {},
         onWallPoint = () => {},
+        onWallBrush = () => false,
         onTransform = () => {},
         onInvalidTransform = () => {},
         onTransformPreview = () => {},
@@ -53,6 +54,7 @@ export class MapView {
         this.overlayPreferences = overlayPreferences;
         this.onSelect = onSelect;
         this.onWallPoint = onWallPoint;
+        this.onWallBrush = onWallBrush;
         this.onTransform = onTransform;
         this.onInvalidTransform = onInvalidTransform;
         this.onTransformPreview = onTransformPreview;
@@ -172,13 +174,34 @@ export class MapView {
                 else delete canvas.dataset.exhibitHover;
             });
         };
+        const brush = (phase, event) => this.onWallBrush(phase, this.wallPointAt(event), this.wallPointer(event));
+        listen(canvas, 'pointerdown', event => {
+            if (!this.wallEditing || event.button !== 0 || !event.isPrimary || !brush('start', event)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.wallPointerId = event.pointerId;
+            canvas.setPointerCapture(event.pointerId);
+        }, true);
+        listen(canvas, 'pointermove', event => {
+            if (this.wallPointerId !== event.pointerId) return;
+            event.stopImmediatePropagation();
+            brush('move', event);
+        }, true);
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+            listen(canvas, type, event => {
+                if (this.wallPointerId !== event.pointerId) return;
+                this.wallPointerId = null;
+                event.stopImmediatePropagation();
+                brush(type === 'pointerup' ? 'end' : 'cancel', event);
+            }, true);
+        }
         listen(canvas, 'pointerdown', e => {
             e.preventDefault();
             canvas.focus({ preventScroll: true });
             getSelection()?.removeAllRanges();
             const supportedButton = e.button >= 0 && e.button <= 2;
             this.down = { id: e.pointerId, clientX: e.clientX, clientY: e.clientY, supportedButton,
-                orbitFromTop: !this.wallEditing && supportedButton && navigationGesture(e.button, e.shiftKey, this.mode).leaveTop ? e : null };
+                orbitFromTop: supportedButton && navigationGesture(e.button, e.shiftKey, this.mode).leaveTop ? e : null };
         });
         listen(canvas, 'pointerenter', queueHover);
         listen(canvas, 'pointerleave', clearHover);
@@ -208,7 +231,7 @@ export class MapView {
             this.resetPointerDrag();
             if (e.button === 0 && !down.dragged && !movedPointer(e, down) && !this.transform.active) {
                 if (this.wallEditing) {
-                    this.onWallPoint(this.wallPointAt(e));
+                    this.onWallPoint(this.wallPointAt(e), this.wallPointer(e));
                     return;
                 }
                 const exhibit = this.pickExhibit(e);
@@ -235,10 +258,13 @@ export class MapView {
     setWallEditor(active) {
         if (active === Boolean(this.wallEditing)) return;
         this.wallEditing = active;
-        this.controls.enableRotate = !active;
         if (active && this.mode !== 'top') this.setView('top', true);
         this.renderer.domElement.toggleAttribute('data-wall-editor', active);
         this.requestRender();
+    }
+    wallPointer(event) {
+        const { left, top } = this.renderer.domElement.getBoundingClientRect();
+        return [event.clientX - left, event.clientY - top];
     }
     wallPointAt(event) {
         const rect = this.renderer.domElement.getBoundingClientRect();
@@ -963,7 +989,7 @@ export class MapView {
     }
     setView(mode, preserve = false) {
         this.cancelTransform();
-        mode = this.wallEditing ? 'top' : cameraMode(mode);
+        mode = cameraMode(mode);
         cancelAnimationFrame(this.cameraFrame);
         const state = this.navigationState();
         const target = this.controls.target.clone();
@@ -978,7 +1004,7 @@ export class MapView {
             mode === 'top' ? 90 : preserve ? state.elevation : state.mode === 'top' ? 35 : state.elevation));
         this.camera.position.copy(target).add(offset);
         this.controls.object = this.camera;
-        this.controls.enableRotate = !this.wallEditing;
+        this.controls.enableRotate = true;
         this.controls.minPolarAngle = .000001;
         this.controls.maxPolarAngle = mode === 'top' ? .000001 : Math.PI / 2;
         this.renderer.domElement.dataset.view = mode;
@@ -1008,7 +1034,6 @@ export class MapView {
         cancelAnimationFrame(this.cameraFrame);
         const state = this.navigationState();
         elevation = Math.max(0, Math.min(90, elevation));
-        if (this.wallEditing) return;
         if (this.mode === 'top' && elevation < 90) this.setView('perspective', true);
         const distance = this.camera.position.distanceTo(this.controls.target);
         this.camera.position.copy(this.controls.target).add(new THREE.Vector3(...orbitOffset(distance, state.heading, elevation)));

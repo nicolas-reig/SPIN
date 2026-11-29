@@ -137,7 +137,7 @@ const walls = () => edit?.value.wallEdits?.[floorId]?.walls || floor()?.walls ||
 const wallEditor = new WallEditor({
     map: () => map,
     walls,
-    persist: () => persistEdit(),
+    persist: () => { persistEdit(); updateMap(); },
     commit: (items, rebuild = true) => {
         const current = floor();
         if (!wallEditing || !current || current.wallsInvalid) return;
@@ -150,12 +150,18 @@ const wallEditor = new WallEditor({
                 walls: items
             };
         }, { rebuild });
+        const add = $('[data-action=newWall]');
+        if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
     },
     render: () => {
         renderList();
+        const add = $('[data-action=newWall]');
+        if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
         renderInspector();
         renderEditBar();
         wallEditor.draw();
+        renderTransformToolbar();
+        updateMap();
         persistEdit();
     },
     notify: (key, confirm) => {
@@ -522,7 +528,8 @@ function renderSidebar() {
     ];
     $('#sidebar').setAttribute('aria-label', t(wallActive() ? 'wallsOnFloor' : 'exhibits'));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') : ''}</div>
+        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '') :
+            edit ? iconButton('newExhibit', 'newExhibit', 'plus') : ''}</div>
         <div class="search-row">
             <div class="searchbox">
                 ${icon('search', 'search-icon')}
@@ -704,7 +711,7 @@ function renderMapUI() {
     });
     mapControls?.destroy();
     mapControls = new CameraControls($('#map-controls'), {
-        id: 'map', mode: mapMode, getView: () => map, topOnly: wallActive(),
+        id: 'map', mode: mapMode, getView: () => map,
         focus: () => actions.focus(),
         canFocus: () => Boolean(!wallEditing && map?.focusObjects().length)
     });
@@ -715,6 +722,13 @@ function renderMapUI() {
 
 function renderTransformToolbar() {
     const toolbar = $('#transform-toolbar');
+    if (wallActive()) {
+        toolbar.hidden = !floor() || Boolean(floor().wallsInvalid);
+        toolbar.setAttribute('aria-label', t('wallTools'));
+        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'brick-wall'], ['door', 'doorTool', 'door-open']].map(([tool, label, name]) =>
+            iconButton(label, 'wallTool:' + tool, name, `aria-pressed="${wallEditor.tool === tool}"`)).join('')}</div>`;
+        return;
+    }
     const available = Boolean(edit && !wallEditing && selectionTransforms().length && !creationOpen && !editConflict?.open);
     toolbar.hidden = !available;
     toolbar.setAttribute('aria-label', t('gizmo'));
@@ -740,9 +754,12 @@ async function initializeMap() {
         instance = new MapView($('#map-canvas'), {
             overlayPreferences: readMapPreferences(),
             onSelect: (id, index, extend, hardware) => select(id, index, extend, hardware, 'viewport'),
-            onWallPoint: point => {
-                if (wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid) wallEditor.point(point);
+            onWallPoint: (point, pointer) => {
+                if (wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid) wallEditor.point(point, pointer);
             },
+            onWallBrush: (phase, point, pointer) =>
+                wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid &&
+                wallEditor.brush(phase, point, pointer),
             onMode: mode => { mapMode = mode; syncUrl(); mapControls?.update(); },
             onCamera: () => {
                 mapControls?.update();
@@ -779,7 +796,8 @@ async function updateMap(reset = false) {
         await map.setData(data(), floorId, wallActive() ? null : selected, Boolean(edit), {
             reset, selection: wallActive() ? [] : [...selectionIds()],
             hardwareSelection: edit && !wallEditing ? hardwareSelection : [],
-            savedExhibits: (edit?.base || snapshot).exhibits, walls: walls()
+            savedExhibits: (edit?.base || snapshot).exhibits,
+            walls: wallActive() && wallEditor.draft?.nodes.length >= 2 ? [...walls(), wallEditor.draft] : walls()
         });
     }
     updateTransformFields(null, { groupsOnly: true });
@@ -2633,9 +2651,22 @@ function setEditTool(tool) {
     $(`[data-tool="${tool}"]`)?.focus({ preventScroll: true });
 }
 
+function selectWallTool(tool) {
+    if (!wallActive() || editSave?.saving) return;
+    wallEditor.setTool(tool);
+    $(`[data-action="wallTool:${tool}"]`)?.focus({ preventScroll: true });
+}
+
 const actions = {
     'wallEditor:on': () => switchWallEditor(true),
     'wallEditor:off': () => switchWallEditor(false),
+    newWall: () => {
+        if (!wallActive() || !floor() || floor().wallsInvalid || editSave?.saving) return;
+        setView('detail');
+        wallEditor.command('new');
+    },
+    'wallTool:wall': () => selectWallTool('wall'),
+    'wallTool:door': () => selectWallTool('door'),
     settings: () => {
         const url = new URL('settings.html', location.href);
         url.searchParams.set('return', location.pathname + location.search + location.hash);
@@ -2848,6 +2879,7 @@ document.addEventListener('keydown', async event => {
     if (event.key === 'Escape') {
         if (map?.cancelTransform()) { event.preventDefault(); return; }
         if (editSave?.signing) { event.preventDefault(); cancelEditSignature(); return; }
+        if (wallActive() && wallEditor.stroke && !typing) { event.preventDefault(); wallEditor.brush('cancel'); return; }
         if (wallActive() && wallEditor.draft && !typing) { event.preventDefault(); wallEditor.command('cancel'); return; }
         if (creationOpen) { event.preventDefault(); cancelCreation(); return; }
         if (editConflict?.open) { event.preventDefault(); actions.cancelConflict(); return; }

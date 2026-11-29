@@ -3647,7 +3647,7 @@ body.wall-editing {
 .wall-opening {
     stroke-dasharray: 4 4;
 }
-.wall-anchor, .wall-handle, .wall-door-marker {
+.wall-anchor, .wall-handle {
     fill: #f9fafb;
     stroke: #525c67;
     stroke-width: 2px;
@@ -3657,7 +3657,7 @@ body.wall-editing {
     touch-action: none;
     cursor: move;
 }
-.wall-handle, .wall-door-marker {
+.wall-handle {
     fill: #55616d;
     stroke: #f9fafb;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doorHeight, nearestWallPoint, sampleWall, toggleWallCurve, wallNode, wallSpans } from '../../frontend/js/walls.js';
+import { doorHeight, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallNode, wallSpans } from '../../frontend/js/walls.js';
 
 test('sharp joints stay on their polyline and doors split the whole centerline by arc length', () => {
     const samples = sampleWall([[0, 0], [4, 0], [4, 6]].map(wallNode));
@@ -23,4 +23,12 @@ test('Bézier handles soften a selected corner and can be removed again', () => 
     assert.deepEqual(samples[0].point, [0, 0]);
     assert.deepEqual(samples.at(-1).point, [4, 4]);
     assert.deepEqual(toggleWallCurve(nodes, 1), wallNode([4, 0]));
+});
+
+test('a doorway brush merges overlapping intervals and supports dragging in either direction', () => {
+    const existing = [[.1, .2], [.4, .5]];
+    assert.deepEqual(mergeDoorInterval(existing, .45, .15), [[.1, .5]]);
+    assert.deepEqual(mergeDoorInterval(existing, .8, .6), [[.1, .2], [.4, .5], [.6, .8]]);
+    assert.deepEqual(mergeDoorInterval(existing, .7, .7), existing);
+    assert.deepEqual(existing, [[.1, .2], [.4, .5]]);
 });

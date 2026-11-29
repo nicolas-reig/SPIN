@@ -1,4 +1,4 @@
-import { coordinateVector } from './domain.js';
+import { coordinateNumber, coordinateVector } from './domain.js';
 
 export const wallDefaults = { height: 2.58441, thickness: .2 };
 export const doorHeight = 1.83719;
@@ -29,17 +29,18 @@ export function sampleWall(nodes) {
 }
 
 export function nearestWallPoint(samples, point) {
-    let best = { separation: Infinity, distance: 0 };
+    let best = { separation: Infinity, distance: 0, point: null };
     for (let i = 1; i < samples.length; i++) {
         const from = samples[i - 1], to = samples[i];
         const delta = to.point.map((value, axis) => value - from.point[axis]);
         const size = to.distance - from.distance;
         const t = Math.max(0, Math.min(1, delta.reduce((dot, value, axis) =>
             dot + value * (point[axis] - from.point[axis]), 0) / (size * size)));
-        const separation = length(point, interpolate(from.point, to.point, t));
-        if (separation < best.separation) best = { separation, distance: from.distance + size * t };
+        const projected = interpolate(from.point, to.point, t);
+        const separation = length(point, projected);
+        if (separation < best.separation) best = { separation, distance: from.distance + size * t, point: projected };
     }
-    return { separation: best.separation, fraction: best.distance / (samples.at(-1)?.distance || 1) };
+    return { separation: best.separation, point: best.point, fraction: best.distance / (samples.at(-1)?.distance || 1) };
 }
 
 export function wallSpans(samples, doors) {
@@ -73,4 +74,17 @@ export function toggleWallCurve(nodes, index) {
     const handle = (point, sign) => coordinateVector(node.p.map((value, axis) =>
         value + (axis === 0 ? Math.cos(angle) : Math.sin(angle)) * length(point, node.p) / 3 * sign));
     return { ...node, in: before ? handle(before, -1) : null, out: after ? handle(after, 1) : null };
+}
+
+export function mergeDoorInterval(doors, start, end) {
+    const [from, to] = [start, end].sort((a, b) => a - b).map(coordinateNumber);
+    if (from === to) return doors;
+    const ordered = [...doors, [from, to]].sort((a, b) => a[0] - b[0]);
+    const result = [];
+    for (const [a, b] of ordered) {
+        const previous = result.at(-1);
+        if (previous && a <= previous[1]) previous[1] = Math.max(previous[1], b);
+        else result.push([a, b]);
+    }
+    return result.length <= 50 ? result : doors;
 }

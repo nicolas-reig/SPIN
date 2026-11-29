@@ -86,6 +86,7 @@ for (const [name, viewport] of [
             await page.locator('[data-camera-command="perspective"]').click();
             await page.waitForFunction(() => document.querySelector('#map-canvas canvas')?.dataset.view === 'perspective');
             assert.equal(await canvas.getAttribute('data-projection'), 'perspective');
+            await page.locator('canvas[data-map3d=gtao]').waitFor();
             if (name === 'mobile') await page.locator('[data-action="view:list"]').click();
             const exhibit = installation.fixture.exhibits.find(row => row.floor_id === installation.fixture.home_floor);
             await page.locator('[data-select=' + JSON.stringify(exhibit.id) + ']').click();

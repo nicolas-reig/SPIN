@@ -295,17 +295,22 @@ class GTAONode extends TempNode {
 
 		};
 
+		// SPIN: reconstruct positions from the same texel centers that supplied the depth.
+		// At shallow angles, reconstructing at the unsnapped UV can turn a flat plane into an occluder.
+		const depthSize = vec2( textureSize( this.depthNode, 0 ) );
+		const depthUV = ( uv ) => uv.mul( depthSize ).floor().clamp( vec2( 0 ), depthSize.sub( 1 ) ).add( .5 ).div( depthSize );
 		const sampleNoise = ( uv ) => this._noiseNode.sample( uv );
 		const sampleNormal = ( uv ) => ( this.normalNode !== null ) ? this.normalNode.sample( uv ).rgb.normalize() : getNormalFromDepth( uv, this.depthNode.value, this._cameraProjectionMatrixInverse );
 
 		const ao = Fn( () => {
 
-			const depth = sampleDepth( uvNode ).toVar();
+			const center = depthUV( uvNode ).toVar();
+			const depth = sampleDepth( center ).toVar();
 
 			depth.greaterThanEqual( 1.0 ).discard();
 
-			const viewPosition = getViewPosition( uvNode, depth, this._cameraProjectionMatrixInverse ).toVar();
-			const viewNormal = sampleNormal( uvNode ).toVar();
+			const viewPosition = getViewPosition( center, depth, this._cameraProjectionMatrixInverse ).toVar();
+			const viewNormal = sampleNormal( center ).toVar();
 
 			const radiusToUse = this.radius;
 
@@ -349,12 +354,12 @@ class GTAONode extends TempNode {
 
 					// x
 
-					const sampleScreenPositionX = getScreenPosition( viewPosition.add( sampleViewOffset ), this._cameraProjectionMatrix ).toVar();
+					const sampleScreenPositionX = depthUV( getScreenPosition( viewPosition.add( sampleViewOffset ), this._cameraProjectionMatrix ) ).toVar();
 					const sampleDepthX = sampleDepth( sampleScreenPositionX ).toVar();
 					const sampleSceneViewPositionX = getViewPosition( sampleScreenPositionX, sampleDepthX, this._cameraProjectionMatrixInverse ).toVar();
 					const viewDeltaX = sampleSceneViewPositionX.sub( viewPosition ).toVar();
 
-					If( abs( viewDeltaX.z ).lessThan( this.thickness ), () => {
+					If( abs( viewDeltaX.z ).lessThan( this.thickness ).and( dot( viewNormal, viewDeltaX ).greaterThan( .004 ) ), () => {
 
 						const sampleCosHorizon = dot( viewDir, normalize( viewDeltaX ) );
 						cosHorizons.x.addAssign( max( 0, mul( sampleCosHorizon.sub( cosHorizons.x ), mix( 1.0, float( 2.0 ).div( float( j ).add( 2 ) ), this.distanceFallOff ) ) ) );
@@ -363,12 +368,12 @@ class GTAONode extends TempNode {
 
 					// y
 
-					const sampleScreenPositionY = getScreenPosition( viewPosition.sub( sampleViewOffset ), this._cameraProjectionMatrix ).toVar();
+					const sampleScreenPositionY = depthUV( getScreenPosition( viewPosition.sub( sampleViewOffset ), this._cameraProjectionMatrix ) ).toVar();
 					const sampleDepthY = sampleDepth( sampleScreenPositionY ).toVar();
 					const sampleSceneViewPositionY = getViewPosition( sampleScreenPositionY, sampleDepthY, this._cameraProjectionMatrixInverse ).toVar();
 					const viewDeltaY = sampleSceneViewPositionY.sub( viewPosition ).toVar();
 
-					If( abs( viewDeltaY.z ).lessThan( this.thickness ), () => {
+					If( abs( viewDeltaY.z ).lessThan( this.thickness ).and( dot( viewNormal, viewDeltaY ).greaterThan( .004 ) ), () => {
 
 						const sampleCosHorizon = dot( viewDir, normalize( viewDeltaY ) );
 						cosHorizons.y.addAssign( max( 0, mul( sampleCosHorizon.sub( cosHorizons.y ), mix( 1.0, float( 2.0 ).div( float( j ).add( 2 ) ), this.distanceFallOff ) ) ) );

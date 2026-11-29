@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { pass, renderOutput, rtt, vec4 } from 'three/tsl';
+import { mrt, normalView, output, pass, renderOutput, rtt, vec4 } from 'three/tsl';
+import { resolveAmbientOcclusion } from './perspective-ao.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import {
@@ -278,12 +279,20 @@ export class MapView {
         const { renderer, scene, camera } = this;
         if (this.perspectiveAO?.camera !== camera) {
             this.disposePerspectiveAO();
-            // GTAO reconstructs normals by loading single-sample depth texels.
+            // Multiple render targets keep the material normals aligned with the captured depth.
             const color = pass(scene, camera, { samples: 0 });
-            const occlusion = ao(color.getTextureNode('depth'), null, camera);
+            color.setMRT(mrt({ output, normal: normalView }));
+            const depth = color.getTextureNode('depth');
+            const normal = color.getTextureNode('normal');
+            const occlusion = ao(depth, normal, camera);
             occlusion.resolutionScale = .5;
+            occlusion.radius.value = .26;
+            occlusion.thickness.value = .18;
+            occlusion.scale.value = .8;
+            occlusion.samples.value = 24;
             const beauty = color.getTextureNode('output');
-            const shaded = vec4(beauty.rgb.mul(occlusion.getTextureNode().r), beauty.a);
+            const mask = resolveAmbientOcclusion(occlusion.getTextureNode(), depth, normal, camera);
+            const shaded = vec4(beauty.rgb.mul(mask), beauty.a);
             // FXAA expects display colors. Apply tone mapping and sRGB encoding once.
             const frame = rtt(renderOutput(shaded, renderer.toneMapping, renderer.outputColorSpace));
             const post = new THREE.PostProcessing(renderer, fxaa(frame));
@@ -343,7 +352,7 @@ export class MapView {
                     }
                 }
                 this.renderer.domElement.dataset.map2d = 'shaded';
-                if (this.mode === 'perspective' && !this.perspectiveAOFailed) {
+                if (this.mode === 'perspective' && !this.editing && !this.perspectiveAOFailed) {
                     try {
                         this.renderPerspective();
                         this.renderer.domElement.dataset.map3d = 'gtao';

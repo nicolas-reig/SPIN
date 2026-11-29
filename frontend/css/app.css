@@ -1227,6 +1227,10 @@ button.map-top-circle {
     padding: 18px 20px 16px;
 }
 
+.note-correction-form { padding: 12px 16px; }
+.note-correction-form .composer-tools { justify-content: flex-start; }
+.correction-actions { margin-top: 12px; }
+
 .composer textarea {
     min-height: 52px;
     max-height: 320px;
@@ -3603,7 +3607,3 @@ body.editing .exhibit-entry.active .icon-button.danger {
         transition-duration: 70ms;
     }
 }
-
-.note-correction-form { padding: 12px 16px; }
-.note-correction-form .composer-tools { justify-content: flex-start; }
-.correction-actions { margin-top: 12px; }

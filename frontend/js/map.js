@@ -1,3 +1,4 @@
+import { wallMeshes } from './wall-mesh.js';
 import * as THREE from 'three';
 import {
     GLTFLoader
@@ -40,6 +41,7 @@ export class MapView {
     constructor(container, {
         overlayPreferences = {},
         onSelect = () => {},
+        onWallPoint = () => {},
         onTransform = () => {},
         onInvalidTransform = () => {},
         onTransformPreview = () => {},
@@ -50,6 +52,7 @@ export class MapView {
         this.container = container;
         this.overlayPreferences = overlayPreferences;
         this.onSelect = onSelect;
+        this.onWallPoint = onWallPoint;
         this.onTransform = onTransform;
         this.onInvalidTransform = onInvalidTransform;
         this.onTransformPreview = onTransformPreview;
@@ -73,7 +76,8 @@ export class MapView {
             material.name = name;
             return [name, material];
         }));
-        this.sharedMaterials = new Set(Object.values(this.materials));
+        this.wallMaterial = new THREE.MeshStandardMaterial({ color: '#c3ccd5', roughness: .9 });
+        this.sharedMaterials = new Set([...Object.values(this.materials), this.wallMaterial]);
         this.stopColorUpdates = onColorModeChange(() => this.updateColors());
         this.generation = 0;
         this.mode = 'perspective';
@@ -174,7 +178,7 @@ export class MapView {
             getSelection()?.removeAllRanges();
             const supportedButton = e.button >= 0 && e.button <= 2;
             this.down = { id: e.pointerId, clientX: e.clientX, clientY: e.clientY, supportedButton,
-                orbitFromTop: supportedButton && navigationGesture(e.button, e.shiftKey, this.mode).leaveTop ? e : null };
+                orbitFromTop: !this.wallEditing && supportedButton && navigationGesture(e.button, e.shiftKey, this.mode).leaveTop ? e : null };
         });
         listen(canvas, 'pointerenter', queueHover);
         listen(canvas, 'pointerleave', clearHover);
@@ -203,6 +207,10 @@ export class MapView {
             if (down?.id !== e.pointerId) return;
             this.resetPointerDrag();
             if (e.button === 0 && !down.dragged && !movedPointer(e, down) && !this.transform.active) {
+                if (this.wallEditing) {
+                    this.onWallPoint(this.wallPointAt(e));
+                    return;
+                }
                 const exhibit = this.pickExhibit(e);
                 if (exhibit) this.onSelect(exhibit.exhibitId, exhibit.instanceIndex ?? 0, e.shiftKey, this.editing);
                 else this.onSelect(null, 0, e.shiftKey);
@@ -223,6 +231,42 @@ export class MapView {
     resetPointerDrag() {
         this.down = null;
         if (this.renderer) delete this.renderer.domElement.dataset.cameraDragging;
+    }
+    setWallEditor(active) {
+        if (active === Boolean(this.wallEditing)) return;
+        this.wallEditing = active;
+        this.controls.enableRotate = !active;
+        if (active && this.mode !== 'top') this.setView('top', true);
+        this.renderer.domElement.toggleAttribute('data-wall-editor', active);
+        this.requestRender();
+    }
+    wallPointAt(event) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = (event.clientX - rect.left) / rect.width;
+        const y = (event.clientY - rect.top) / rect.height;
+        if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+        this.camera.updateMatrixWorld();
+        this.exhibitRay.setFromCamera(this.pointerPosition.set(x * 2 - 1, 1 - y * 2), this.camera);
+        const hit = this.exhibitRay.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+        return hit ? coordinateVector([hit.x, hit.z]) : null;
+    }
+    projectWallPoint([x, z]) {
+        const point = new THREE.Vector3(x, 0, z).project(this.camera);
+        return [(point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2];
+    }
+    setWalls(walls) {
+        const key = JSON.stringify(walls);
+        if (this.wallGeometry?.parent === this.root && key === this.wallKey) return;
+        if (this.wallGeometry?.parent === this.root) {
+            this.wallGeometry.removeFromParent();
+            dispose(this.wallGeometry, this.sharedMaterials);
+        }
+        this.wallGeometry = walls.length ? wallMeshes(walls, this.wallMaterial) : null;
+        this.wallKey = key;
+        if (this.wallGeometry) this.root.add(this.wallGeometry);
+        this.boundsDirty = true;
+        this.requestRender();
     }
     pickExhibit(event) {
         const rect = this.renderer.domElement.getBoundingClientRect();
@@ -350,7 +394,7 @@ export class MapView {
         this.requestRender();
     }
     async setData(data, floorId, selected, editing = false, {
-        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits
+        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits, walls = null
     } = {}) {
         this.cancelTransform();
         if (this.data?.assets !== data.assets) this.assetRevisions = new Map(data.assets.map(asset => [asset.id, asset.revision]));
@@ -369,7 +413,9 @@ export class MapView {
             return;
         }
         const exhibits = data.exhibits.filter(e => e.floorId === floorId);
-        const key = JSON.stringify([floor, data.assets, exhibits.map(e => [e.id, e.models.map(instance => instance.model)])]);
+        const { walls: storedWalls, wallsRevision, wallsInvalid, ...floorGeometry } = floor;
+        const floorWalls = walls ?? storedWalls ?? [];
+        const key = JSON.stringify([floorGeometry, data.assets, exhibits.map(e => [e.id, e.models.map(instance => instance.model)])]);
         if (key === this.installedKey) {
             // An undo may return to the installed layout while another layout is
             // still loading. Invalidate that load before reusing this scene.
@@ -382,6 +428,7 @@ export class MapView {
                 applyTransform(object, exhibit.transform);
                 exhibit.models.forEach((instance, index) => applyTransform(object.children[index], instance.transform));
             }
+            this.setWalls(floorWalls);
             this.boundsDirty = true;
             this.highlight(selected);
             if (reset) this.home();
@@ -454,6 +501,7 @@ export class MapView {
             dispose(this.root, this.sharedMaterials);
             this.root = next;
             this.scene.add(next);
+            this.setWalls(floorWalls);
             this.boundsDirty = true;
             this.updateCameraLimits();
             this.objects = objects;
@@ -915,7 +963,7 @@ export class MapView {
     }
     setView(mode, preserve = false) {
         this.cancelTransform();
-        mode = cameraMode(mode);
+        mode = this.wallEditing ? 'top' : cameraMode(mode);
         cancelAnimationFrame(this.cameraFrame);
         const state = this.navigationState();
         const target = this.controls.target.clone();
@@ -930,7 +978,7 @@ export class MapView {
             mode === 'top' ? 90 : preserve ? state.elevation : state.mode === 'top' ? 35 : state.elevation));
         this.camera.position.copy(target).add(offset);
         this.controls.object = this.camera;
-        this.controls.enableRotate = true;
+        this.controls.enableRotate = !this.wallEditing;
         this.controls.minPolarAngle = .000001;
         this.controls.maxPolarAngle = mode === 'top' ? .000001 : Math.PI / 2;
         this.renderer.domElement.dataset.view = mode;
@@ -960,6 +1008,7 @@ export class MapView {
         cancelAnimationFrame(this.cameraFrame);
         const state = this.navigationState();
         elevation = Math.max(0, Math.min(90, elevation));
+        if (this.wallEditing) return;
         if (this.mode === 'top' && elevation < 90) this.setView('perspective', true);
         const distance = this.camera.position.distanceTo(this.controls.target);
         this.camera.position.copy(this.controls.target).add(new THREE.Vector3(...orbitOffset(distance, state.heading, elevation)));

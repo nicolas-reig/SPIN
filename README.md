@@ -6,7 +6,7 @@ SPIN is a file-based service hub for exploring a building and its exhibits in 2D
 
 ## Usage
 
-SPIN needs PHP 8.1 or newer with JSON, fileinfo, and mbstring. Use a JavaScript-enabled browser with WebGPU or WebGL 2 for the map. Browser libraries, fonts, and icons are bundled so the app can run on an intranet without internet access. Documentation links still depend on access to their destinations.
+SPIN needs PHP 8.1 or newer with JSON, DOM, fileinfo, and mbstring. Use a JavaScript-enabled browser with WebGPU or WebGL 2 for the map. Browser libraries, fonts, and icons are bundled so the app can run on an intranet without internet access. Documentation links still depend on access to their destinations.
 
 1. Use **`frontend/` as the web document root**. Keep `backend/`, `config.php`, and both content directories outside the public root. Keep `frontend/` and `backend/` next to each other.
 2. Copy [`backend/config.example.php`](backend/config.example.php) to **`config.php` at the repository root**, next to `frontend/`. Set `assets_dir` to the floor and hardware library and `exhibits_dir` to the exhibit folders. The sample points to sibling `Assets/` and `Exhibits/` directories. You can use other names and locations outside the repository.
@@ -78,6 +78,12 @@ Shift-click list entries or map models to select several exhibits. You can also 
 4. Use **Undo** or **Redo** while editing, **Cancel** to discard the structural draft, or **Save** and confirm your name to write the changes. Renaming changes the folder name, so bookmarks that select it need the new name. Deleting an exhibit removes its folder and contents when saved.
 
 Post, link, and structural drafts stay in the current browser tab's session and can recover after a reload if browser storage is available. SPIN remembers the last successfully used signature for up to ten days.
+
+### Edit walls
+
+Enter edit mode and open **Wall editor** from the three-dot menu. Select a floor and choose **New wall**. Name the wall, then click the 2D map to place its centerline. Double-click a vertex to toggle Bézier handles and drag the vertex or its handles to refine the path. Choose **Finish wall** to add it to the edit session.
+
+Use the wall inspector to adjust thickness and height. After **Add door**, click two points along the selected wall to set the opening. Repeat for additional doors. Use the same menu to return to exhibit editing. Undo, Cancel, and signed Save cover both walls and exhibits.
 
 ## How it works
 

@@ -4,11 +4,12 @@ import { t } from './locale.js';
 import { cardinalDirection, normalizeHeading } from './camera.js';
 
 export class CameraControls {
-    constructor(host, { getView, id, mode = 'top', focus = null, canFocus = () => true }) {
+    constructor(host, { getView, id, mode = 'top', focus = null, canFocus = () => true, topOnly = false }) {
         this.host = host;
         this.getView = getView;
         this.canFocus = canFocus;
         this.mode = mode;
+        this.topOnly = topOnly;
         this.controller = new AbortController();
         const button = (command, label, name) => `<button type="button" class="icon-button" data-camera-command="${command}" aria-label="${esc(t(label))}" title="${esc(t(label))}">${icon(name)}</button>`;
         host.innerHTML = `<div class="map-toolbar camera-toolbar" role="group" aria-label="${esc(t('keyboardMap'))}">
@@ -108,7 +109,7 @@ export class CameraControls {
         const direction = t(cardinalDirection(state.heading));
         this.host.querySelectorAll('[data-camera-command]').forEach(button => {
             const command = button.dataset.cameraCommand;
-            button.disabled = !view || (command === 'focus' && !this.canFocus());
+            button.disabled = !view || (this.topOnly && command === 'perspective') || (command === 'focus' && !this.canFocus());
             if (['top', 'perspective'].includes(command) && button.getAttribute('aria-pressed') !== String(command === state.mode)) {
                 button.setAttribute('aria-pressed', command === state.mode);
             }
@@ -116,7 +117,7 @@ export class CameraControls {
         this.rose.style.transform = `rotate(${-state.heading}deg)`;
         if (this.letter.textContent !== direction) this.letter.textContent = direction;
         this.face.setAttribute('aria-label', t('facing') + ' ' + direction + ' · ' + t('northUp'));
-        this.slider.disabled = !view;
+        this.slider.disabled = !view || this.topOnly;
         this.slider.value = degrees;
         this.slider.style.setProperty('--elevation', degrees / 90 * 100 + '%');
         this.slider.setAttribute('aria-valuetext', degrees + '° · ' + t(degrees === 90 ? 'topDownAngle' : degrees === 0 ? 'parallelFloor' : 'aboveFloor'));

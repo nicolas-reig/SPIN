@@ -1,3 +1,4 @@
+import { WallEditor } from './wall-editor.js';
 import { installControlMotion } from './control-motion.js';
 import {
     Api,
@@ -131,6 +132,56 @@ const batchTargets = () => selectedExhibits().map(record => ({
     exhibitId: record.id, baseRevision: record.revision, contentTag: record.contentTag
 }));
 const floor = () => data()?.floors.find(f => f.id === floorId);
+let wallEditing = false;
+const walls = () => edit?.value.wallEdits?.[floorId]?.walls || floor()?.walls || [];
+const wallEditor = new WallEditor({
+    map: () => map,
+    walls,
+    persist: () => persistEdit(),
+    commit: (items, rebuild = true) => {
+        const current = floor();
+        if (!wallEditing || !current || current.wallsInvalid) return;
+        applyEdit(state => {
+            const entries = state.wallEdits ||= {};
+            const previous = entries[current.id];
+            entries[current.id] = {
+                original: previous?.original || current.walls || [],
+                revision: previous ? previous.revision : current.wallsRevision ?? null,
+                walls: items
+            };
+        }, { rebuild });
+    },
+    render: () => {
+        renderList();
+        renderInspector();
+        renderEditBar();
+        wallEditor.draw();
+        persistEdit();
+    },
+    notify: (key, confirm) => {
+        if (!confirm) { announce(t(key)); return; }
+        showDialog('removeWall', `<p>${esc(t(key))}</p>${footer('remove')}`, () => {
+            closeDialog();
+            confirm();
+        });
+    }
+});
+const wallActive = () => Boolean(edit && wallEditing);
+
+function switchWallEditor(active) {
+    if (!edit || editSave?.saving || creation || editConflict) return;
+    if (wallEditor.draft) { announce(t('finishWallFirst')); return; }
+    map?.cancelTransform();
+    numberDrag?.cancel();
+    wallEditor.reset();
+    wallEditing = active;
+    if (active) mapMode = 'top';
+    render();
+    syncEditTools();
+    setView(exhibit() || active ? 'detail' : 'map');
+    persistEdit();
+}
+
 function selectionTransforms() {
     if (!edit) return [];
     if (hardwareSelection.length) return hardwareSelection.flatMap(entry => {
@@ -187,7 +238,7 @@ function renderSelectionInspector(hardware) {
     const title = hardware ? selectionCount('hardwareComponentsSelected', hardwareSelection.length) :
         selectionCount('exhibitsSelected', records.length);
     const problem = hardware ? '' : joinProblem(records);
-    $('#inspector').innerHTML = `${selectionHeader(records, title)}<div class="panel-content selection-panel" id="structure-panel">
+    $('#inspector').innerHTML = `${selectionHeader(records, title, appMenu())}<div class="panel-content selection-panel" id="structure-panel">
         <form id="structure-form" novalidate>${selectionFields()}<div class="error" id="structure-error" role="alert" hidden></div></form></div>
         <div class="inspector-footer selection-footer"><div class="error" id="join-error" role="alert" ${problem ? '' : 'hidden'}>${esc(problem ? t(problem) : '')}</div>
         <div class="selection-actions">${button('cancel', 'cancelJoin', 'quiet')}${hardware ? '' : button('joinTogether', 'joinExhibits', 'primary', `${problem ? 'disabled' : ''} ${editHelp('joinHint')}`)}</div></div>`;
@@ -294,11 +345,13 @@ function persistLinks() {
 
 function persistEdit() {
     if (!edit && recoverableEdit) return;
-    saveDraftCategory('edit', edit && (edit.changes().length || creation) ? {
+    saveDraftCategory('edit', edit && (edit.changes().length || creation || wallEditor.draft) ? {
         base: editSnapshot(edit.base),
         value: editSnapshot(edit.value),
         creation,
         creationOpen,
+        wallEditing,
+        wallDraft: wallEditor.draft,
         selected,
         selection: [...editSelection],
         hardwareSelection, transformSpace, axisConstraint, snap,
@@ -350,7 +403,7 @@ function restoreComposer() {
 }
 
 function setView(value) {
-    if (value === 'detail' && !exhibit() && !(edit && (creationOpen || editConflict?.open))) value = 'map';
+    if (value === 'detail' && !exhibit() && !(edit && (creationOpen || editConflict?.open || wallEditing))) value = 'map';
     collapseEmptyDraft();
     view = value;
     document.body.dataset.view = value;
@@ -448,6 +501,18 @@ function renderGroupFilter(groups) {
     });
 }
 
+function appMenu() {
+    return `<details class="app-menu">
+        <summary class="icon-button" aria-label="${esc(t('more'))}" title="${esc(t('more'))}">${icon('ellipsis')}</summary>
+        <div class="popover app-menu-popover">
+            ${menuButton('settings', 'settings', 'sliders-horizontal')}
+            ${edit ? wallEditing ? menuButton('editStructure', 'wallEditor:off', 'pencil-line') :
+                menuButton('wallEditor', 'wallEditor:on', 'pencil-line', creation || editConflict ? 'disabled' : '') :
+                menuButton('editStructure', 'enterEdit', 'pencil-line')}
+        </div>
+    </details>`;
+}
+
 function renderSidebar() {
     const appliedStatusFilter = edit ? '' : statusFilter;
     const filtered = Boolean(query || floorFilter || groupFilter !== null || appliedStatusFilter || scope !== 'name');
@@ -455,9 +520,9 @@ function renderSidebar() {
         ['', t('allFloors')], ...data().floors.map(f => [f.id, f.names[lang()]]),
         ['unplaced', t('unplacedShort')]
     ];
-    $('#sidebar').setAttribute('aria-label', t('exhibits'));
+    $('#sidebar').setAttribute('aria-label', t(wallActive() ? 'wallsOnFloor' : 'exhibits'));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') :
+        <div class="sidebar-title row between"><h2>${esc(t(wallActive() ? 'wallsOnFloor' : 'exhibits'))}</h2>${edit ? iconButton('newExhibit', 'newExhibit', 'plus') :
             `<button type="button" class="quiet content-select-toggle" data-action="toggleContentSelection" aria-label="${esc(t('selectMultiple'))}" aria-controls="exhibit-list" aria-pressed="${selectingContent}" title="${esc(t('multiSelectHint'))}">${icon('layers')}<span>${esc(t('selectShort'))}</span></button>`}</div>
         <div class="search-row">
             <div class="searchbox">
@@ -489,13 +554,7 @@ function renderSidebar() {
                     <button data-language="de" class="${lang() === 'de' ? 'active' : ''}" lang="de" aria-pressed="${lang() === 'de'}">DE</button>
                     <button data-language="en" class="${lang() === 'en' ? 'active' : ''}" lang="en" aria-pressed="${lang() === 'en'}">EN</button>
                 </div>
-                ${edit ? '' : `<details class="app-menu">
-                    <summary class="icon-button" aria-label="${esc(t('more'))}" title="${esc(t('more'))}">${icon('ellipsis')}</summary>
-                    <div class="popover app-menu-popover">
-                        ${menuButton('settings', 'settings', 'sliders-horizontal')}
-                        ${menuButton('editStructure', 'enterEdit', 'pencil-line')}
-                    </div>
-                </details>`}
+                ${appMenu()}
             </div>
         </div>`;
     $('#search').addEventListener('input', e => {
@@ -553,6 +612,15 @@ window.addEventListener('resize', fitSidebar, { passive: true });
 document.fonts.ready.then(fitSidebar);
 
 function renderList() {
+    if (wallActive()) {
+        const list = $('#exhibit-list');
+        const focused = document.activeElement?.dataset.wallSidebar;
+        list.innerHTML = walls().map(wall => `<button type="button" class="wall-list-item quiet" data-wall-sidebar="${esc(wall.id)}"
+            aria-pressed="${wall.id === wallEditor.selected}" ${wallEditor.draft ? 'disabled' : ''}>${esc(wall.name)}</button>`).join('') ||
+            `<p class="small muted">${esc(t('noWalls'))}</p>`;
+        if (focused) list.querySelector('[data-wall-sidebar=' + CSS.escape(focused) + ']')?.focus({ preventScroll: true });
+        return;
+    }
     const focused = document.activeElement?.closest('#exhibit-list [data-select]');
     const groups = groupExhibits(data().exhibits, lang());
     renderGroupFilter(groups);
@@ -642,9 +710,9 @@ function renderMapUI() {
     });
     mapControls?.destroy();
     mapControls = new CameraControls($('#map-controls'), {
-        id: 'map', mode: mapMode, getView: () => map,
+        id: 'map', mode: mapMode, getView: () => map, topOnly: wallActive(),
         focus: () => actions.focus(),
-        canFocus: () => Boolean(map?.focusObjects().length)
+        canFocus: () => Boolean(!wallEditing && map?.focusObjects().length)
     });
     renderTransformToolbar();
     $('#map-message').textContent = mapState === 'mapReady' ? '' : t(mapState);
@@ -653,7 +721,7 @@ function renderMapUI() {
 
 function renderTransformToolbar() {
     const toolbar = $('#transform-toolbar');
-    const available = Boolean(edit && selectionTransforms().length && !creationOpen && !editConflict?.open);
+    const available = Boolean(edit && !wallEditing && selectionTransforms().length && !creationOpen && !editConflict?.open);
     toolbar.hidden = !available;
     toolbar.setAttribute('aria-label', t('gizmo'));
     toolbar.innerHTML = available ? `<div class="transform-tools">${[['translate', 'move', 'move-3d', 'moveHardwareHint', 'G'], ['rotate', 'rotate', 'rotate-3d', 'rotateHardwareHint', 'R'], ['scale', 'scaleTool', 'square-upscale', 'scaleHardwareHint', 'S'], ['combined', 'combinedTransform', 'transform', 'combinedTransformHint', '']].map(([tool, label, name, help, shortcut]) => `<button type="button" class="icon-button" data-tool="${tool}" aria-label="${esc(t(label))}" ${editHelp(help)} aria-pressed="${gizmo === tool}">${icon(name)}${shortcut ? `<small class="tool-shortcut" aria-hidden="true">${shortcut}</small>` : ''}</button>`).join('')}</div><span class="toolbar-divider" aria-hidden="true"></span><details class="transform-options"><summary class="icon-button" aria-label="${esc(t('placementOptions'))}" ${editHelp('placementOptionsHint')}>${icon('sliders-horizontal')}</summary><div class="popover"><label class="check" ${editHelp('snapHint')}><input type="checkbox" id="snap" ${snap ? 'checked' : ''}>${esc(t('snap'))}</label><label for="transform-space">${esc(t('transformOrientation'))}</label><select id="transform-space">${options([['world', t('globalOrientation')], ['local', t('localOrientation')]], transformSpace)}</select><label for="axis">${esc(t('axis'))}</label><select id="axis" ${editHelp('axisHint')}>${options([['', t('allAxes')], ['X', 'X'], ['Y', 'Y'], ['Z', 'Z']], axisConstraint)}</select></div></details>` : '';
@@ -678,8 +746,14 @@ async function initializeMap() {
         instance = new MapView($('#map-canvas'), {
             overlayPreferences: readMapPreferences(),
             onSelect: (id, index, extend, hardware) => select(id, index, extend, hardware, 'viewport'),
+            onWallPoint: point => {
+                if (wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid) wallEditor.point(point);
+            },
             onMode: mode => { mapMode = mode; syncUrl(); mapControls?.update(); },
-            onCamera: () => mapControls?.update(),
+            onCamera: () => {
+                mapControls?.update();
+                if (wallActive()) wallEditor.draw();
+            },
             onState: key => {
                 mapState = key;
                 $('#map-canvas').classList.toggle('floor-loading', key === 'mapLoading');
@@ -705,15 +779,20 @@ async function initializeMap() {
     }
 }
 async function updateMap(reset = false) {
-    if (map) await map.setData(data(), floorId, selected, Boolean(edit), {
-        reset, selection: [...selectionIds()], hardwareSelection: edit ? hardwareSelection : [],
-        savedExhibits: (edit?.base || snapshot).exhibits
-    });
+    if (map) {
+        map.setWallEditor(wallActive());
+        wallEditor.overlayOn($('#map-canvas'), wallActive());
+        await map.setData(data(), floorId, wallActive() ? null : selected, Boolean(edit), {
+            reset, selection: wallActive() ? [] : [...selectionIds()],
+            hardwareSelection: edit && !wallEditing ? hardwareSelection : [],
+            savedExhibits: (edit?.base || snapshot).exhibits, walls: walls()
+        });
+    }
     updateTransformFields(null, { groupsOnly: true });
 }
 
 async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other') {
-    if (!snapshot || editSave?.saving) return;
+    if (!snapshot || editSave?.saving || wallActive()) return;
     extend ||= !edit && selectingContent && ['sidebar', 'viewport'].includes(origin);
     const clicked = data().exhibits.find(record => record.id === id);
     if (extend && !clicked) return;
@@ -779,6 +858,8 @@ async function select(id, instanceIndex = 0, extend = false, hardware = false, o
 
 function changeFloor(id) {
     if (editSave?.saving) return;
+    if (wallActive() && wallEditor.draft && floorId !== id) { announce(t('finishWallFirst')); return; }
+    if (wallActive() && floorId !== id) wallEditor.reset();
     map?.cancelTransform();
     numberDrag?.cancel();
     creationOpen = false;
@@ -864,7 +945,7 @@ function linkHTML(link, source = null) {
 }
 
 function renderInspector({ origin = 'other', focusSelection = false, replaceSelection = false } = {}) {
-    const visible = Boolean(exhibit() || edit && (creationOpen || editConflict?.open));
+    const visible = Boolean(exhibit() || edit && (creationOpen || editConflict?.open || wallEditing));
     document.body.classList.toggle('inspector-hidden', !visible);
     $('#inspector').inert = !visible || Boolean(editSave?.saving);
     $('#inspector').setAttribute('aria-hidden', String(!visible));
@@ -877,14 +958,14 @@ function renderInspector({ origin = 'other', focusSelection = false, replaceSele
         renderMobile();
         return;
     }
-    const ids = creationOpen || editConflict?.open ? [] : [...selectionIds()];
-    const purpose = creationOpen ? 'create' : editConflict?.open ? 'conflict' : isContentBatch() ? 'batch-content' : 'exhibit';
+    const ids = creationOpen || editConflict?.open || wallActive() ? [] : [...selectionIds()];
+    const purpose = creationOpen ? 'create' : editConflict?.open ? 'conflict' : wallActive() ? 'walls' : isContentBatch() ? 'batch-content' : 'exhibit';
     const context = inspectorContext(ids.map(id => ({ id })), purpose);
     const sameContext = context === panelMotion.context;
     const navigation = sameContext ? inspectorNavigation.capture() : null;
     panelMotion.prepare(context, ids, { replace: replaceSelection });
     renderInspectorContent();
-    if (edit && !creationOpen && !editConflict?.open) inspectorNavigation.update(editSelection, hardwareSelection, { previous: navigation, focus: focusSelection });
+    if (edit && !wallEditing && !creationOpen && !editConflict?.open) inspectorNavigation.update(editSelection, hardwareSelection, { previous: navigation, focus: focusSelection });
     else inspectorNavigation.reset();
     if (panelMotion.update(context, ids, { origin, replace: replaceSelection })) {
         const title = $('#inspector h1')?.textContent;
@@ -898,7 +979,10 @@ function renderInspectorContent() {
     noteEditor?.destroy();
     noteEditor = null;
     if (edit) {
-        renderEditInspector();
+        if (wallEditing && !editConflict?.open) {
+            wallEditor.panel($('#inspector'), appMenu(), floor());
+            wallEditor.draw();
+        } else renderEditInspector();
         return;
     }
     const e = exhibit();
@@ -1397,7 +1481,7 @@ function acceptSnapshot(value) {
 }
 
 function renderMobile() {
-    const detail = Boolean(exhibit() || edit && (creationOpen || editConflict?.open));
+    const detail = Boolean(exhibit() || edit && (creationOpen || editConflict?.open || wallEditing));
     const focused = document.activeElement?.closest('#mobile-nav [data-action]')?.dataset.action;
     $('#mobile-nav').innerHTML = [['list', 'list'], ['map', 'map'], ['detail', 'panel-right']].map(([key, name]) => {
         const label = key === 'detail' && isContentBatch() ? selectionCount('selectionCount') : t(key === 'list' ? 'exhibits' : key);
@@ -1417,7 +1501,7 @@ function renderEditBar() {
     el.innerHTML = `<div class="edit-session-heading">${label}
         <div class="edit-history">${iconButton('undo', 'undo', 'undo-2', !edit.undoStack.length || editSave?.saving ? 'disabled' : '', 'undoEditHint')}${iconButton('redo', 'redo', 'redo-2', !edit.redoStack.length || editSave?.saving ? 'disabled' : '', 'redoEditHint')}</div></div>
         ${signing ? `<label class="sr-only" for="edit-signature">${esc(t('signature'))}</label><input id="edit-signature" ${editHelp('editSignatureHint')} autocomplete="off" maxlength="120" placeholder="${esc(t('yourName'))}" value="${esc(editSave.signature)}" aria-describedby="edit-save-error">` : ''}
-        <div class="edit-session-actions" role="group" aria-label="${esc(t('editStructure'))}">${button('cancel', signing ? 'cancelEditSignature' : 'cancelEdit', 'quiet', editHelp(signing ? 'cancelSignatureHint' : 'cancelEditHint'))}<button type="button" class="primary" data-action="${signing ? 'confirmEditSave' : 'saveExit'}" ${editHelp(creation ? 'finishCreation' : editConflict ? 'resolveChanges' : signing ? 'saveEditHint' : 'signEditHint')} ${editSave?.saving || creation || editConflict || !dirty || (signing && !editSave.signature.trim()) ? 'disabled' : ''}>${esc(t(editSave?.saving ? 'saving' : 'save'))}</button></div>
+        <div class="edit-session-actions" role="group" aria-label="${esc(t('editStructure'))}">${button('cancel', signing ? 'cancelEditSignature' : 'cancelEdit', 'quiet', editHelp(signing ? 'cancelSignatureHint' : 'cancelEditHint'))}<button type="button" class="primary" data-action="${signing ? 'confirmEditSave' : 'saveExit'}" ${editHelp(wallEditor.draft ? 'finishWallFirst' : creation ? 'finishCreation' : editConflict ? 'resolveChanges' : signing ? 'saveEditHint' : 'signEditHint')} ${editSave?.saving || wallEditor.draft || creation || editConflict || !dirty || (signing && !editSave.signature.trim()) ? 'disabled' : ''}>${esc(t(editSave?.saving ? 'saving' : 'save'))}</button></div>
         <div class="error" id="edit-save-error" role="alert" ${editSave?.error ? '' : 'hidden'}><span>${esc(editSave?.error ? t(editSave.error === 'conflict' ? 'editConflictHint' : editSave.error) : '')}</span>${editSave?.error === 'conflict' ? button('resolveChanges', 'structureConflict', 'quiet') : ''}</div>`;
     el.insertAdjacentHTML('beforeend', draftWarning('edit'));
     $('#edit-signature')?.addEventListener('input', event => {
@@ -1531,7 +1615,7 @@ function renderEditInspector() {
     const record = exhibit();
     const name = creationOpen ? '' : displayName(record);
     const title = creationOpen ? esc(t('newExhibit')) : adaptiveExhibitName(name);
-    $('#inspector').innerHTML = `<div class="inspector-header edit-inspector-header"><div class="edit-exhibit-title"><h1 ${name ? `title="${esc(name)}" aria-label="${esc(name)}"` : ''}>${title}</h1>${record && !creationOpen ? iconButton('renameExhibit', 'renameExhibit', 'pencil-line', '', 'renameExhibitHint') : ''}</div>${creationOpen ? '' : editorActions(record)}</div><div class="panel-content" id="structure-panel"><div id="structure-slot"></div></div>`;
+    $('#inspector').innerHTML = `<div class="inspector-header edit-inspector-header"><div class="edit-exhibit-title"><h1 ${name ? `title="${esc(name)}" aria-label="${esc(name)}"` : ''}>${title}</h1>${record && !creationOpen ? iconButton('renameExhibit', 'renameExhibit', 'pencil-line', '', 'renameExhibitHint') : ''}</div>${creationOpen ? '' : `<div class="item-actions">${editorActions(record)}${appMenu()}</div>`}</div><div class="panel-content" id="structure-panel"><div id="structure-slot"></div></div>`;
     if (creationOpen) { renderCreation(); return; }
     if (!record) return;
     const hardware = data().assets.filter(asset => asset.kind === 'hardware');
@@ -1554,6 +1638,7 @@ function renderEditInspector() {
 
 function render({ origin = 'other' } = {}) {
     document.body.classList.toggle('editing', Boolean(edit));
+    document.body.classList.toggle('wall-editing', wallActive());
     $('#sidebar').inert = Boolean(editSave?.saving);
     renderHeader();
     if (!snapshot) return;
@@ -1731,7 +1816,7 @@ function enterEdit() {
 }
 
 function syncEditTools() {
-    const available = edit && !editSave?.saving && !creationOpen && !editConflict?.open && selectionTransforms().length;
+    const available = edit && !wallEditing && !editSave?.saving && !creationOpen && !editConflict?.open && selectionTransforms().length;
     map?.setTool(available ? gizmo : '', snap, transformSpace, axisConstraint);
 }
 
@@ -2175,8 +2260,10 @@ function cancelEdit() {
     joinGeneration++;
     map?.cancelTransform();
     numberDrag?.cancel();
-    cancelledEdit = { edit, creation, creationOpen, selected, selection: [...editSelection], hardwareSelection: structuredClone(hardwareSelection), transformSpace, axisConstraint, snap, floorId, activeInstance, gizmo, signature: editSave?.signature || '', requestId: editSave?.requestId || '' };
-    const dirty = edit.changes().length || creation;
+    cancelledEdit = { edit, creation, creationOpen, wallEditing, wallDraft: wallEditor.draft, selected, selection: [...editSelection], hardwareSelection: structuredClone(hardwareSelection), transformSpace, axisConstraint, snap, floorId, activeInstance, gizmo, signature: editSave?.signature || '', requestId: editSave?.requestId || '' };
+    const dirty = edit.changes().length || creation || wallEditor.draft;
+    wallEditor.reset();
+    wallEditing = false;
     edit = null;
     creation = null;
     creationOpen = false;
@@ -2200,7 +2287,8 @@ function restoreEdit() {
     transformSpace = cancelledEdit.transformSpace || 'local';
     axisConstraint = cancelledEdit.axisConstraint || '';
     snap = Boolean(cancelledEdit.snap);
-    ({ edit, creation, creationOpen, selected, floorId, activeInstance, gizmo } = cancelledEdit);
+    ({ edit, creation, creationOpen, wallEditing, selected, floorId, activeInstance, gizmo } = cancelledEdit);
+    wallEditor.draft = cancelledEdit.wallDraft || null;
     cancelledEdit = null;
     editSave = signature ? { signature, requestId, signing: false, saving: false } : null;
     editConflict = null;
@@ -2209,7 +2297,7 @@ function restoreEdit() {
 }
 
 async function saveExit() {
-    if (!edit || editSave?.saving) return;
+    if (!edit || editSave?.saving || wallEditor.draft) return;
     if (pendingJoinDrafts()) { announce(t('joinHasDrafts')); return; }
     if (editConflict) { actions.structureConflict(); return; }
     map?.cancelTransform();
@@ -2229,7 +2317,7 @@ async function saveExit() {
 }
 
 function moveRenamedDrafts(session, saved) {
-    const renames = new Map(session.changes().filter(change => change.op === 'put' && change.id !== change.record.name)
+    const renames = new Map(session.changes().filter(change => change.kind === 'exhibits' && change.op === 'put' && change.id !== change.record.name)
         .map(change => [change.id, change.record.name]));
     if (!renames.size) return;
     const noteIds = new Map();
@@ -2276,6 +2364,8 @@ function moveRenamedDrafts(session, saved) {
 
 function finishEditSave(session, saved) {
     moveRenamedDrafts(session, saved);
+    wallEditor.reset();
+    wallEditing = false;
     edit = null;
     creation = null;
     creationOpen = false;
@@ -2293,7 +2383,7 @@ function finishEditSave(session, saved) {
 async function confirmEditSave() {
     if (!edit || !editSave?.signing || editSave.saving || !editSave.signature.trim()) return;
     if (editConflict) { actions.structureConflict(); return; }
-    if (creation || !validEditorFields()) return;
+    if (creation || wallEditor.draft || !validEditorFields()) return;
     if (pendingJoinDrafts()) { announce(t('joinHasDrafts')); return; }
     map?.cancelTransform();
     numberDrag?.cancel();
@@ -2308,7 +2398,7 @@ async function confirmEditSave() {
     syncEditTools();
     try {
         const originals = new Map(session.base.exhibits.map(record => [record.id, record]));
-        const placed = changes.filter(change => change.op === 'put' && change.record.floorId && change.record.models.length &&
+        const placed = changes.filter(change => change.kind === 'exhibits' && change.op === 'put' && change.record.floorId && change.record.models.length &&
             focusPlacement(change.record) !== focusPlacement(originals.get(change.id))).map(change => change.record);
         let focusDirections;
         if (placed.length) {
@@ -2413,6 +2503,7 @@ async function structureConflict(expectedSave = null) {
 function conflictValue(value) {
     if (value == null) return t('deletedRecord');
     if (typeof value !== 'object') return String(value);
+    if (value.wallNames) return value.wallNames.join('\n') || t('chooseWall');
     if (value.joinMembers) return value.joinMembers.map(record => record.name + '\n' +
         t('modelInstances') + ': ' + record.models.length + ' · ' + t('notes') + ': ' + record.notes.length + ' · ' + t('documentation') + ': ' + record.links.length).join('\n\n');
     if (Array.isArray(value)) return value.map(instance =>
@@ -2425,7 +2516,7 @@ function conflictValue(value) {
 }
 
 function renderEditConflict() {
-    const labels = { name: 'name', floorId: 'floor', models: 'modelInstances', transform: 'placement', 'views.2D': 'view2D', 'views.3D': 'view3D', record: 'editExhibit', join: 'join' };
+    const labels = { name: 'name', floorId: 'floor', models: 'modelInstances', transform: 'placement', 'views.2D': 'view2D', 'views.3D': 'view3D', record: 'editExhibit', join: 'join', walls: 'wallEditor' };
     const ready = editConflict.conflicts.every(item => editConflict.choices[item.key]);
     $('#inspector').innerHTML = `<div class="inspector-header"><h1>${esc(t('resolveChanges'))}</h1></div><div class="panel-content"><form id="conflict-form" novalidate>${editConflict.conflicts.map((item, index) => `<article class="conflict-card"><h3>${item.kind === 'exhibits' ? adaptiveExhibitName(item.id) : esc(item.id)}</h3>${item.yours === null && item.current ? `<p class="deletion-warning">${esc(t('deleteExhibitWarning'))}</p>` : ''}<p class="small muted">${esc(t(labels[item.field] || 'placement'))}</p>${item.field === 'join' ? `<p class="small muted">${esc(t(item.unavailable ? 'joinMissing' : 'joinConflictHint'))}</p>` : ''}<div class="conflict-values"><div><span class="small muted">${esc(t('current'))}</span><p>${esc(conflictValue(item.current))}</p></div><div><span class="small muted">${esc(t('yours'))}</span><p>${esc(conflictValue(item.yours))}</p></div></div><label class="sr-only" for="conflict-${index}">${esc(t('chooseVersion'))}</label><select id="conflict-${index}" data-conflict-key="${esc(item.key)}">${options([['', t('chooseVersion')], ['current', t('keepCurrent')], ...(item.unavailable ? [] : [['mine', t('useMine')]])], editConflict.choices[item.key] || '')}</select></article>`).join('')}<div class="creation-actions">${button('cancel', 'cancelConflict', 'quiet')}<button type="submit" class="primary" id="resolve-edit" ${ready ? '' : 'disabled'}>${esc(t('resolveChanges'))}</button></div></form></div>`;
     $('#conflict-form').addEventListener('change', event => {
@@ -2487,7 +2578,7 @@ function recoverDraft() {
         if (typeof saved.creation?.record?.name !== 'string') saved.creation = null;
         const session = new EditSession(saved.base);
         session.value = saved.value;
-        if (!session.changes().length && !saved.creation) { saveDraftCategory('edit', null); return; }
+        if (!session.changes().length && !saved.creation && !saved.wallDraft) { saveDraftCategory('edit', null); return; }
         recoverableEdit = saved;
         announce(t('unsavedEdits'), 'recoverEdit', 'recover');
     } catch { saveDraftCategory('edit', null); }
@@ -2502,6 +2593,11 @@ function recoverEdit() {
     edit.undoStack = (saved.undoStack || []).map(value => restoreEditSnapshot(value, snapshot));
     edit.redoStack = (saved.redoStack || []).map(value => restoreEditSnapshot(value, snapshot));
     creation = saved.creation || null;
+    wallEditing = Boolean(saved.wallEditing && !creation);
+    if (wallEditing) {
+        mapMode = 'top';
+        wallEditor.draft = saved.wallDraft || null;
+    }
     creationOpen = Boolean(saved.creationOpen && creation);
     selected = creationOpen ? null : saved.selected || selected;
     editSelection = new Set(saved.selection || (selected ? [selected] : []));
@@ -2554,6 +2650,8 @@ const actions = {
     },
     refresh,
     enterEdit,
+    'wallEditor:on': () => switchWallEditor(true),
+    'wallEditor:off': () => switchWallEditor(false),
     toggleContentSelection: () => setContentSelectionMode(!selectingContent),
     clearContentSelection,
     resumeNote: () => { drafts[selected].readOnly = false; renderPanel(); },
@@ -2637,6 +2735,11 @@ document.addEventListener('click', async event => {
     if (!element) return;
     const origin = element.closest('#sidebar, #editbar') ? 'sidebar' : element.closest('#inspector') ? 'inspector' : 'other';
     try {
+        if (element.dataset.wallSidebar) {
+            wallEditor.select(element.dataset.wallSidebar);
+            setView('detail');
+            return;
+        }
         if (element.dataset.floor) { changeFloor(element.dataset.floor); return; }
         if (element.dataset.renameExhibit) { renameExhibit(element.dataset.renameExhibit, origin); return; }
         if (element.dataset.trashExhibit) { removeExhibit(element.dataset.trashExhibit, origin); return; }
@@ -2750,10 +2853,11 @@ document.addEventListener('keydown', async event => {
         updateNumberFills($('#inspector'));
         return;
     }
-    if (!typing && edit && map?.transformKey(event)) { event.preventDefault(); return; }
+    if (!typing && edit && !wallEditing && map?.transformKey(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
         if (map?.cancelTransform()) { event.preventDefault(); return; }
         if (editSave?.signing) { event.preventDefault(); cancelEditSignature(); return; }
+        if (wallActive() && wallEditor.draft && !typing) { event.preventDefault(); wallEditor.command('cancel'); return; }
         if (creationOpen) { event.preventDefault(); cancelCreation(); return; }
         if (editConflict?.open) { event.preventDefault(); actions.cancelConflict(); return; }
         if (edit && gizmo) { event.preventDefault(); gizmo = ''; syncEditTools(); renderMapUI(); return; }
@@ -2767,7 +2871,7 @@ document.addEventListener('keydown', async event => {
         if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(key)) {
             event.preventDefault();
             actions[key === 'y' || event.shiftKey ? 'redo' : 'undo']({ origin: event.target.closest('#sidebar, #editbar') ? 'sidebar' : 'other' });
-        } else if (!event.metaKey && !event.ctrlKey && !event.altKey && ['g', 'r', 's'].includes(key)) {
+        } else if (!wallEditing && !event.metaKey && !event.ctrlKey && !event.altKey && ['g', 'r', 's'].includes(key)) {
             event.preventDefault();
             const tool = { g: 'translate', r: 'rotate', s: 'scale' }[key];
             if (selectionTransforms().length && !creationOpen && !editConflict?.open) {

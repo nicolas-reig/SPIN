@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rename } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -16,6 +16,10 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
         const parent = path.join(installation.root, 'Exponate');
         await rename(path.join(parent, exhibit.id), path.join(parent, groupedName(exhibit)));
     }
+    const metadataPath = path.join(installation.root, 'Exponate', groupedName(first), '.exhibit.json');
+    const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+    metadata.models[0].name = 'Control display Ω';
+    await writeFile(metadataPath, JSON.stringify(metadata));
     const browser = await chromium.launch({
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
         ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
@@ -41,6 +45,14 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     const circleSwitch = page.getByRole('switch', { name: 'Top Circle' });
     const labelSwitch = page.getByRole('switch', { name: 'Group labels' });
     await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
+    const tag = page.locator('.map-hardware-tag');
+    await tag.waitFor();
+    assert.deepEqual(await tag.allTextContents(), ['Control display Ω']);
+    await page.locator('.app-menu summary').click();
+    await page.locator('[data-action=enterEdit]:visible').click();
+    await tag.waitFor({ state: 'hidden' });
+    await page.locator('[data-action=cancelEdit]').click();
+    await tag.waitFor();
     await openSettings();
     assert.equal(await page.locator('.palette-option').count(), 5);
     assert.equal(await circleSwitch.getAttribute('aria-checked'), 'false');

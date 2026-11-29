@@ -803,6 +803,22 @@ button.map-top-circle {
 .map-top-circle[aria-pressed=true] { z-index: 1; --circle-color: var(--accent); }
 .map-top-circle[aria-pressed=true]::before { outline: 2px solid var(--accent); }
 
+.map-hardware-tag {
+    position: absolute;
+    inset: 0 auto auto 0;
+    transform: translate(-50%, calc(-100% - 8px));
+    max-width: min(180px, 40vw);
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: .75rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .map-group-label {
     z-index: 2;
     max-width: min(24ch, 54vw);

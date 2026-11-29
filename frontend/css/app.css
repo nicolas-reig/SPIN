@@ -371,29 +371,6 @@ summary {
     padding: 0 var(--sidebar-label-inset) 24px;
 }
 
-.sidebar-title:has(.content-select-toggle) {
-    padding-inline-end: 0;
-    flex-wrap: nowrap;
-}
-
-.content-select-toggle {
-    min-height: var(--sidebar-control-size);
-    padding: 4px 6px;
-    gap: 5px;
-    font-size: .75rem;
-}
-
-.content-select-toggle svg {
-    width: 16px;
-    height: 16px;
-    flex: none;
-}
-
-.content-select-toggle[aria-pressed=true] {
-    background: var(--accent-soft);
-    color: var(--accent);
-}
-
 .search-row {
     display: flex;
     align-items: center;
@@ -1462,7 +1439,7 @@ button.map-top-circle {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin: 0 -6px -4px;
+    margin: 9px -6px -4px 0;
 }
 
 .link-actions>button {
@@ -3104,7 +3081,7 @@ body.editing .exhibit-entry.active .icon-button.danger {
     align-items: start;
     column-gap: 12px;
 }
-:is(#structure-panel, [data-snapshot-id="structure-panel"]) .vector h3 { margin: 0; padding-top: 8px; }
+:is(#structure-panel, [data-snapshot-id="structure-panel"]) .vector h3 { margin: 0; padding-top: 8px; min-width: 0; overflow-wrap: anywhere; }
 .axis-values { display: grid; gap: 2px; min-width: 0; }
 .axis-value {
     --number-fill-color: color-mix(in srgb, var(--edit-accent) 6%, #e0e3e8);

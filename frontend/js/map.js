@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { pass, vec4 } from 'three/tsl';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import {
     GLTFLoader
 } from 'three/addons/loaders/GLTFLoader.js';
@@ -271,6 +274,34 @@ export class MapView {
         this.transform?.setColors(...axes);
         this.requestRender();
     }
+    renderPerspective() {
+        const { renderer, scene, camera } = this;
+        if (this.perspectiveAO?.camera !== camera) {
+            this.disposePerspectiveAO();
+            // GTAO reconstructs normals by loading single-sample depth texels.
+            const color = pass(scene, camera, { samples: 0 });
+            const occlusion = ao(color.getTextureNode('depth'), null, camera);
+            occlusion.resolutionScale = .5;
+            const beauty = color.getTextureNode('output');
+            const post = new THREE.PostProcessing(renderer, fxaa(vec4(beauty.rgb.mul(occlusion.getTextureNode().r), beauty.a)));
+            this.perspectiveAO = { camera, color, occlusion, post };
+        }
+        const { toneMapping, outputColorSpace } = renderer;
+        try {
+            this.perspectiveAO.post.render();
+        } finally {
+            renderer.toneMapping = toneMapping;
+            renderer.outputColorSpace = outputColorSpace;
+        }
+    }
+    disposePerspectiveAO() {
+        const effects = this.perspectiveAO;
+        if (!effects) return;
+        effects.post.dispose();
+        effects.occlusion.dispose();
+        effects.color.dispose();
+        this.perspectiveAO = null;
+    }
     requestRender() {
         if (this.frame || !this.renderer) return;
         this.frame = requestAnimationFrame(async () => {
@@ -303,6 +334,18 @@ export class MapView {
                     }
                 }
                 this.renderer.domElement.dataset.map2d = 'shaded';
+                if (this.mode === 'perspective' && !this.perspectiveAOFailed) {
+                    try {
+                        this.renderPerspective();
+                        this.renderer.domElement.dataset.map3d = 'gtao';
+                        return;
+                    } catch (error) {
+                        this.perspectiveAOFailed = true;
+                        this.disposePerspectiveAO();
+                        console.warn('Could not render perspective ambient occlusion; using the shaded map.', error);
+                    }
+                }
+                if (this.mode === 'perspective') this.renderer.domElement.dataset.map3d = 'shaded';
                 await this.renderer.renderAsync(this.scene, this.camera);
             } catch (e) {
                 this.onState('mapUnavailable');
@@ -921,6 +964,8 @@ export class MapView {
         const target = this.controls.target.clone();
         const distance = this.camera.position.distanceTo(target);
         this.mode = mode;
+        this.disposePerspectiveAO();
+        delete this.renderer.domElement.dataset.map3d;
         const old = this.camera;
         this.camera = mode === 'perspective' ? new THREE.PerspectiveCamera(38, 1, .05, 2000) : new THREE.OrthographicCamera(-20, 20, 20, -20, .05, 2000);
         const halfFov = Math.tan(THREE.MathUtils.degToRad(19));
@@ -1004,6 +1049,7 @@ export class MapView {
         disposeMaterials(this.sharedMaterials);
         this.topView?.dispose();
         this.overlays?.destroy();
+        this.disposePerspectiveAO();
         this.renderer?.dispose();
         this.renderer?.domElement.remove();
     }

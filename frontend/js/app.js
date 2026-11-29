@@ -1002,10 +1002,16 @@ function renderPanel() {
     const id = composerKey(), batch = isContentBatch();
     const records = batch ? selectedExhibits() : [e];
     if (tab === 'notes') {
-        const editingNote = batch || drafts[id]?.readOnly ? null : drafts[id]?.noteId;
-        const notes = records.flatMap(record => record.notes.filter(note => note.id !== editingNote).map(note => ({ record, note })));
+        const editingNote = batch ? null : drafts[id]?.noteId;
+        const notes = records.flatMap(record => record.notes.map(note => ({ record, note })));
         if (batch) notes.sort((a, b) => b.note.at.localeCompare(a.note.at));
-        el.innerHTML = `<div id="composer-slot"></div>${notes.map(({ record, note }) => noteHTML(note, record, batch)).join('')}`;
+        const slot = '<div id="composer-slot"></div>';
+        const inline = notes.some(({ note }) => note.id === editingNote);
+        el.innerHTML = (inline ? '' : slot) + notes.map(({ record, note }) => {
+            const card = noteHTML(note, record, batch);
+            if (!inline || note.id !== editingNote) return card;
+            return slot + (drafts[id]?.readOnly ? card : '');
+        }).join('');
         if (!drafts[id]) {
             drafts[id] = newDraft(batch ? {} : e);
             drafts[id].open = batch;
@@ -1023,12 +1029,8 @@ function renderLinks(element, links, batch) {
     const draft = linkDrafts[id] ||= { open: batch, id: null, title: '', url: '', description: '' };
     const searchable = links.length > 6;
     if (!searchable) delete linkSearches[id];
-    element.innerHTML = `
-        ${searchable ? `<div class="searchbox link-search">
-            ${icon('search', 'search-icon')}
-            <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
-        </div>` : ''}
-        <form class="composer link-composer ${draft.open ? 'composing' : ''}" id="link-form" novalidate>
+    const inline = !batch && links.some(({ link }) => link.id === draft.id);
+    const composer = `        <form class="composer link-composer ${draft.open ? 'composing' : ''}" id="link-form" novalidate>
             <input id="link-title" name="title" aria-label="${esc(t('title'))}" placeholder="${esc(t(draft.open ? 'title' : 'addLink'))}" maxlength="160" value="${esc(draft.title)}">
             <div class="link-fields" ${draft.open ? '' : 'hidden'}>
                 <input id="link-url" name="url" type="text" inputmode="url" aria-label="${esc(t('url'))}" placeholder="${esc(t('url'))}" value="${esc(draft.url)}">
@@ -1037,18 +1039,25 @@ function renderLinks(element, links, batch) {
             </div>
             <p class="link-error" role="alert" ${draft.error ? '' : 'hidden'}>${draft.error ? esc(composerError(draft)) : ''}</p>
             ${draftWarning('links')}
-        </form>
-        <div id="link-results">${links.map(({ record, link }) => linkHTML(link, batch ? record : null)).join('')}
+        </form>`;
+    element.innerHTML = `
+        ${searchable ? `<div class="searchbox link-search">
+            ${icon('search', 'search-icon')}
+            <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
+        </div>` : ''}
+        ${inline ? '' : composer}
+        <div id="link-results">${links.map(({ record, link }) =>
+            inline && link.id === draft.id ? composer : linkHTML(link, batch ? record : null)).join('')}
             <p id="link-no-results" class="empty" role="status" hidden>${esc(t('noLinkResults'))}</p>
         </div>`;
     const search = element.querySelector('#link-search');
-    const cards = [...element.querySelectorAll('.link-card')];
+    const cards = [...element.querySelector('#link-results').children].slice(0, links.length);
     const empty = element.querySelector('#link-no-results');
     const filterLinks = () => {
         const query = search?.value.trim().toLocaleLowerCase() || '';
         cards.forEach((card, index) => {
             const { link, record } = links[index];
-            card.hidden = ![link.title, link.url, link.description, batch ? displayName(record) : ''].join(' ').toLocaleLowerCase().includes(query);
+            card.hidden = card.id !== 'link-form' && ![link.title, link.url, link.description, batch ? displayName(record) : ''].join(' ').toLocaleLowerCase().includes(query);
         });
         empty.hidden = !query || cards.some(card => !card.hidden);
     };

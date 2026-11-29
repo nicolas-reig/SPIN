@@ -371,29 +371,6 @@ summary {
     padding: 0 var(--sidebar-label-inset) 24px;
 }
 
-.sidebar-title:has(.content-select-toggle) {
-    padding-inline-end: 0;
-    flex-wrap: nowrap;
-}
-
-.content-select-toggle {
-    min-height: var(--sidebar-control-size);
-    padding: 4px 6px;
-    gap: 5px;
-    font-size: .75rem;
-}
-
-.content-select-toggle svg {
-    width: 16px;
-    height: 16px;
-    flex: none;
-}
-
-.content-select-toggle[aria-pressed=true] {
-    background: var(--accent-soft);
-    color: var(--accent);
-}
-
 .search-row {
     display: flex;
     align-items: center;

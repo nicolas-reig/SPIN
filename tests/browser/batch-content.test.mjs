@@ -109,6 +109,8 @@ for (const [name, viewport] of [
             if (mobile) {
                 assert.equal(await page.getByRole('button', { name: 'Select multiple exhibits' }).count(), 0);
                 await row(first).tap();
+                await page.waitForFunction(() => document.body.dataset.view === 'detail');
+                await list.tap();
                 await row(second).press('Shift+Enter');
                 assert.match(await detail.textContent(), /2 selected/);
                 await detail.tap();
@@ -143,6 +145,8 @@ for (const [name, viewport] of [
             if (mobile) {
                 await list.tap();
                 await row(first).tap();
+                await page.waitForFunction(() => document.body.dataset.view === 'detail');
+                await list.tap();
                 assert.equal(await selected.count(), 1);
                 await row(second).press('Shift+Enter');
                 await detail.tap();

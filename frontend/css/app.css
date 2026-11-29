@@ -3100,7 +3100,7 @@ body.editing .exhibit-entry.active .icon-button.danger {
     align-items: start;
     column-gap: 12px;
 }
-:is(#structure-panel, [data-snapshot-id="structure-panel"]) .vector h3 { margin: 0; padding-top: 8px; }
+:is(#structure-panel, [data-snapshot-id="structure-panel"]) .vector h3 { margin: 0; padding-top: 8px; min-width: 0; overflow-wrap: anywhere; }
 .axis-values { display: grid; gap: 2px; min-width: 0; }
 .axis-value {
     --number-fill-color: color-mix(in srgb, var(--edit-accent) 6%, #e0e3e8);

@@ -1462,7 +1462,7 @@ button.map-top-circle {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin: 0 -6px -4px;
+    margin: 9px -6px -4px 0;
 }
 
 .link-actions>button {

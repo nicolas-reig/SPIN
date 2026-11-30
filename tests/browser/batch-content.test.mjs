@@ -73,6 +73,30 @@ test('each added exhibit slides in once the service inspector is stacked', async
     }
 });
 
+test('an inline post correction pairs Cancel and Save below the rich text controls', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+        const post = page.locator('.note').first();
+        await post.locator('.note-options summary').click();
+        await page.locator('[data-correct]:visible').click();
+        const form = page.locator('#inspector-content > #composer-slot #note-form');
+        await form.waitFor();
+        assert.deepEqual(await form.locator('[data-format]').evaluateAll(buttons => buttons.map(button => button.dataset.format)),
+            ['bold', 'italic', 'heading', 'list', 'link']);
+        assert.deepEqual(await form.locator('.correction-actions button').allTextContents(), ['Cancel', 'Save']);
+        assert.equal(await form.locator('.composer-secondary, [data-action=backToNote]').count(), 0);
+        await form.getByRole('button', { name: 'Cancel' }).click();
+        await post.waitFor();
+        assert.equal(await page.locator('.note-correction-form').count(), 0);
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]

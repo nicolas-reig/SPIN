@@ -31,6 +31,7 @@ export function wallMeshes(walls, material) {
             geometry.rotateX(-Math.PI / 2);
             geometry.translate(0, base, 0);
             const mesh = new Mesh(geometry, material);
+            mesh.userData.wallId = wall.id;
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             result.add(mesh);

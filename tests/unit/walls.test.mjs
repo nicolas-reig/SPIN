@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doorHeight, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallNode, wallSpans } from '../../frontend/js/walls.js';
+import { brushWallIntervals, doorHeight, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallNode, wallSpans } from '../../frontend/js/walls.js';
 
 test('sharp joints stay on their polyline and doors split the whole centerline by arc length', () => {
     const samples = sampleWall([[0, 0], [4, 0], [4, 6]].map(wallNode));
@@ -31,4 +31,12 @@ test('a doorway brush merges overlapping intervals and supports dragging in eith
     assert.deepEqual(mergeDoorInterval(existing, .8, .6), [[.1, .2], [.4, .5], [.6, .8]]);
     assert.deepEqual(mergeDoorInterval(existing, .7, .7), existing);
     assert.deepEqual(existing, [[.1, .2], [.4, .5]]);
+});
+
+test('a circular doorway brush cuts only the path inside its radius', () => {
+    const samples = sampleWall([[0, 0], [100, 0]].map(wallNode));
+    assert.deepEqual(brushWallIntervals(samples, [50, 0], 10), [[.4, .6]]);
+    assert.deepEqual(brushWallIntervals(samples, [50, 0], 20), [[.3, .7]]);
+    assert.deepEqual(brushWallIntervals(samples, [50, 20], 10), []);
+    assert.deepEqual(brushWallIntervals(samples, [0, 0], 10), [[0, .1]]);
 });

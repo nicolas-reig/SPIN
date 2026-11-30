@@ -81,9 +81,9 @@ Post, link, and structural drafts stay in the current browser tab's session and 
 
 ### Edit walls
 
-Enter edit mode and open **Wall editor** from the three-dot menu. Select a floor and press **+** in the sidebar. Name the wall, then click the map to place its centerline. The editor opens in 2D and supports regular 3D navigation. Double-click a vertex to toggle Bézier handles and drag the vertex or its handles to refine the path. Choose **Finish wall** to add it to the edit session.
+Enter edit mode and open **Wall editor** from the three-dot menu. Select a floor and press **+** in the sidebar. Name the wall, then click the map to place its centerline. The editor opens in 2D and supports regular 3D navigation. Double-click a vertex to toggle Bézier handles and drag the vertex or its handles to refine the path. The wall joins the edit session as soon as it has two points. Press Escape to stop adding points.
 
-Use the wall inspector to adjust thickness and height. Choose the door tool and drag along the centerline to mark each opening. Switch back to the wall tool to edit the path. Use the same menu to return to exhibit editing. Undo, Cancel, and signed Save cover both walls and exhibits.
+Use the wall inspector to adjust thickness and height. Choose the closed-door tool and brush over the centerline to mark each opening. Set the brush radius in the inspector. Switch back to the wall tool to edit the path. Use the same menu to return to exhibit editing. Undo, Cancel, and signed Save cover both walls and exhibits.
 
 ## How it works
 

@@ -88,3 +88,27 @@ export function mergeDoorInterval(doors, start, end) {
     }
     return result.length <= 50 ? result : doors;
 }
+
+export function brushWallIntervals(samples, pointer, radius) {
+    const total = samples.at(-1)?.distance;
+    if (!total) return [];
+    const intervals = [];
+    for (let i = 1; i < samples.length; i++) {
+        const from = samples[i - 1], to = samples[i];
+        const [x, y] = from.point.map((value, axis) => value - pointer[axis]);
+        const [dx, dy] = to.point.map((value, axis) => value - from.point[axis]);
+        const a = dx * dx + dy * dy;
+        if (!a) continue;
+        const b = x * dx + y * dy;
+        const discriminant = b * b - a * (x * x + y * y - radius * radius);
+        if (discriminant <= 0) continue;
+        const root = Math.sqrt(discriminant);
+        const start = Math.max(0, (-b - root) / a);
+        const end = Math.min(1, (-b + root) / a);
+        if (start < end) {
+            const span = to.distance - from.distance;
+            intervals.push([(from.distance + start * span) / total, (from.distance + end * span) / total]);
+        }
+    }
+    return intervals;
+}

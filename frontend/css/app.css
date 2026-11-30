@@ -3627,6 +3627,22 @@ body.wall-editing {
 .wall-editing #map-canvas canvas:not([data-camera-dragging]) {
     cursor: crosshair;
 }
+.wall-editing #map-canvas canvas[data-door-brush]:not([data-camera-dragging]) {
+    cursor: none;
+}
+.wall-brush-cursor {
+    position: absolute;
+    inset: 0 auto auto 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    width: var(--brush-diameter);
+    height: var(--brush-diameter);
+    border: 1.5px solid #303840;
+    background: #3b444c26;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #fffd;
+}
+
 .wall-overlay {
     position: absolute;
     inset: 0;

@@ -8,15 +8,16 @@ import { componentMedian } from './transform-math.js';
 const segments = 48;
 const sides = 6;
 const indicesPerSegment = sides * 6;
-const blinkPeriod = 1000;
-const blinkOn = 550;
-const fadeIn = 100;
-const fadeOut = 130;
+const blinkPeriod = 750;
+const blinkOn = 412.5;
+const fadeIn = 75;
+const fadeOut = 97.5;
 const speed = 15; // Average travel speed in world units per second.
 const trailLength = 4.95;
 const fullColorStop = .11;
 const fadePower = Math.log(.5) / Math.log(.6); // Half opacity 60% into the fade.
 const easeStrength = .6;
+const tipFadeStart = .8;
 
 function endpoint(object, inside) {
     const bounds = new Box3().setFromObject(object);
@@ -140,7 +141,8 @@ export class MapExhibitLinks {
             beam.geometry.setDrawRange(start * indicesPerSegment, Math.max(0, finish - start) * indicesPerSegment);
             still.value = Number(reducedMotion);
             selection.value.copy(color);
-            leading.value.copy(color).lerp(pale, reducedMotion ? 0 : 1 - front);
+            const tint = reducedMotion ? 0 : 1 - MathUtils.smoothstep(time, tipFadeStart, 1);
+            leading.value.copy(color).lerp(pale, tint);
 
             cap.visible = beam.visible && !reducedMotion && head.value < 1;
             if (cap.visible) {

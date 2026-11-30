@@ -145,34 +145,36 @@ test('linked targets change material as the arc reaches them and restore their s
     const earlyColor = leading.value.clone();
     const { h } = color.getHSL({}, THREE.SRGBColorSpace);
     const pale = new THREE.Color().setHSL(h, 1, .95, THREE.SRGBColorSpace);
-    assert.ok(earlyColor.equals(color.clone().lerp(pale, 1 - first.userData.trail.head.value)));
+    assert.ok(earlyColor.equals(pale));
     assert.ok(selection.value.equals(color));
     assert.ok(cap.material.color.equals(earlyColor), 'the rounded end uses the leading gradient color');
     assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
     links.render(travel / 2, color, false);
     assert.ok(Math.abs(first.userData.trail.head.value - .725) < 1e-9);
     assert.ok(Math.abs(first.userData.trail.tail.value - Math.max(0, .725 - 4.95 / length)) < 1e-9);
-    links.render(travel - 10, color, false);
+    links.render(travel * .79, color, false);
+    assert.ok(leading.value.equals(pale), 'the leading color stays pale through most of the trip');
+    links.render(travel * .9, color, false);
     assert.equal(first.userData.trail.cap.material.opacity, 1);
-    assert.ok(leading.value.equals(color.clone().lerp(pale, 1 - first.userData.trail.head.value)));
+    assert.equal(leading.value.getHex(), color.clone().lerp(pale, .5).getHex());
     assert.ok(cap.material.color.equals(leading.value));
     assert.ok(target.material.color.equals(base.color));
 
-    for (const arrival of [travel, travel + 1000]) {
+    for (const arrival of [travel, travel + 750]) {
         links.render(arrival, color, false);
         assert.equal(links.beams.filter(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9).length, 1);
         assert.ok(target.material.color.equals(base.color), 'the fade starts at arrival');
         const arriving = links.beams.find(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9);
         assert.equal(arriving.userData.trail.leading.value.getHex(), color.getHex(), 'the gradient returns to the selection color at arrival');
-        for (const time of [arrival + 85, arrival + 440]) {
+        for (const time of [arrival + 64, arrival + 330]) {
             links.render(time, color, false);
             assert.ok(!target.material.color.equals(color) && !target.material.color.equals(base.color), 'the transition blends the colors');
         }
-        for (const time of [arrival + 101, arrival + 419]) {
+        for (const time of [arrival + 76, arrival + 314]) {
             links.render(time, color, false);
             assert.ok(target.material.color.equals(color));
         }
-        for (const time of [arrival + 551, arrival + 999]) {
+        for (const time of [arrival + 413, arrival + 749]) {
             links.render(time, color, false);
             assert.ok(target.material.color.equals(base.color));
             assert.ok(links.beams.every(beam => beam.userData.trail.head.value !== 1), 'no beam arrives in the off interval');

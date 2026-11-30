@@ -119,6 +119,116 @@ function geometryMemory(object) {
     return { geometries: geometries.size, buffers: buffers.size, bytes: [...buffers].reduce((sum, buffer) => sum + buffer.byteLength, 0) };
 }
 
+test('linked targets change material as the arc reaches them and restore their status when selection clears', async () => {
+    const { view } = makeView();
+    const data = dataset();
+    view.linkPage = 'https://spin.example/';
+    data.exhibits[0].links = [{ url: 'https://spin.example/?exhibit=second' }];
+    data.exhibits[0].notes = [];
+    await view.setData(data, 'floor', 'first');
+    const links = view.linkHighlights;
+    const [first] = links.beams;
+    const target = meshes(view.objects.get('second'))[0];
+    const base = view.materials.problem;
+    assert.notEqual(target.material, base);
+    const disposed = disposals(target.material);
+    const color = view.materials.selection.color;
+    assert.equal(links.render(0, color, false), true);
+    assert.equal(target.material.color.getHex(), base.color.getHex());
+    assert.equal(first.visible, false);
+    const { travel, length } = first.userData.trail;
+    assert.ok(Math.abs(1000 * length / travel - 15) < 1e-9);
+    links.render(travel / 4, color, false);
+    assert.ok(Math.abs(first.userData.trail.head.value - .4140625) < 1e-9);
+    const { cap, leading, selection } = first.userData.trail;
+    assert.equal(cap.visible, true);
+    for (const material of [first.material, cap.material]) {
+        assert.equal(material.depthTest, true, 'opaque geometry can occlude the beam and its tip');
+        assert.equal(material.depthWrite, false, 'transparent beam fragments do not block later beams');
+    }
+    const earlyColor = leading.value.clone();
+    const { h } = color.getHSL({}, THREE.SRGBColorSpace);
+    const pale = new THREE.Color().setHSL(h, 1, .95, THREE.SRGBColorSpace);
+    assert.ok(earlyColor.equals(pale));
+    assert.ok(selection.value.equals(color));
+    assert.ok(cap.material.color.equals(earlyColor), 'the rounded end uses the leading gradient color');
+    assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
+    links.render(travel / 2, color, false);
+    assert.ok(Math.abs(first.userData.trail.head.value - .6875) < 1e-9);
+    assert.ok(Math.abs(first.userData.trail.tail.value - Math.max(0, .6875 - 3.7125 / length)) < 1e-9);
+    links.render(travel * .79, color, false);
+    assert.ok(leading.value.equals(pale), 'the leading color stays pale through most of the trip');
+    links.render(travel * .9, color, false);
+    assert.equal(first.userData.trail.cap.material.opacity, 1);
+    assert.equal(leading.value.getHex(), color.clone().lerp(pale, .5).getHex());
+    assert.ok(cap.material.color.equals(leading.value));
+    assert.ok(target.material.color.equals(base.color));
+
+    for (const arrival of [travel, travel + 750]) {
+        links.render(arrival, color, false);
+        assert.equal(links.beams.filter(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9).length, 1);
+        assert.ok(target.material.color.equals(base.color), 'the fade starts at arrival');
+        const arriving = links.beams.find(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9);
+        assert.equal(arriving.userData.trail.leading.value.getHex(), color.getHex(), 'the gradient returns to the selection color at arrival');
+        for (const time of [arrival + 64, arrival + 330]) {
+            links.render(time, color, false);
+            assert.ok(!target.material.color.equals(color) && !target.material.color.equals(base.color), 'the transition blends the colors');
+        }
+        for (const time of [arrival + 76, arrival + 314]) {
+            links.render(time, color, false);
+            assert.ok(target.material.color.equals(color));
+        }
+        for (const time of [arrival + 413, arrival + 749]) {
+            links.render(time, color, false);
+            assert.ok(target.material.color.equals(base.color));
+            assert.ok(links.beams.every(beam => beam.userData.trail.head.value !== 1), 'no beam arrives in the off interval');
+        }
+    }
+    links.render(travel + 340, color, false);
+    assert.equal(first.visible, false, 'the trail advances fully into the exhibit before the pulse repeats');
+    assert.equal(links.render(travel + 1550, color, true), false);
+    assert.equal(first.geometry.drawRange.count, first.geometry.index.count);
+    assert.equal(first.userData.trail.cap.visible, false);
+    assert.ok(links.beams.slice(1).every(beam => !beam.visible));
+    await view.setData(data, 'floor', null);
+    assert.equal(links.beams.length, 0);
+    assert.equal(target.material, base);
+    assert.equal(disposed(), 1);
+    view.destroy();
+});
+
+test('longer exhibit links keep the same average speed and show more overlapping beams', async () => {
+    const { view } = makeView();
+    const data = dataset();
+    view.linkPage = 'https://spin.example/';
+    data.exhibits[0].links = [{ url: 'https://spin.example/?exhibit=second' }];
+    data.exhibits[0].notes = [];
+    data.exhibits.push({
+        ...structuredClone(data.exhibits[0]), id: 'farther', transform: transform([-30, 1, -5])
+    });
+    await view.setData(data, 'floor', 'first', false, { selection: ['first', 'farther'] });
+    const links = view.linkHighlights;
+    const beams = links.beams.map(beam => beam.userData.trail);
+    const [short, long] = beams.filter(beam => beam.primary).sort((a, b) => a.travel - b.travel);
+    const count = travel => beams.filter(beam => beam.travel === travel).length;
+    assert.ok(count(long.travel) > count(short.travel));
+    assert.equal(long.delay, 0);
+    assert.equal(short.delay + short.travel, long.travel);
+
+    const color = view.materials.selection.color;
+    links.render(0, color, false);
+    links.render(short.delay + 250, color, false);
+    assert.ok(short.head.value * short.length > 3.75);
+    links.render(250, color, false);
+    assert.ok(long.head.value * long.length > 3.75);
+    links.render(long.travel - 1, color, false);
+    const following = beams.filter(beam => beam.travel === long.travel && beam.head.value > 0 && beam.head.value < 1);
+    assert.ok(following.length > count(short.travel));
+    links.render(long.travel, color, false);
+    assert.ok([short, long].every(beam => Math.abs(beam.head.value - 1) < 1e-9));
+    view.destroy();
+});
+
 test('viewport hover and clicks agree, while camera drags retain priority through release or cancellation', t => {
     const previousFrame = globalThis.requestAnimationFrame;
     const previousSelection = globalThis.getSelection;

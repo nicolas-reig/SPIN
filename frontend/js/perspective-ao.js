@@ -1,6 +1,6 @@
 import { abs, dot, float, Fn, getViewPosition, If, textureSize, uniform, uv, vec2 } from 'three/tsl';
 
-// Resolve the half-resolution mask only from samples on the same surface.
+// Resolve the GTAO mask only from samples on the same surface.
 export function resolveAmbientOcclusion(mask, depth, normals, camera) {
     const inverseProjection = uniform(camera.projectionMatrixInverse);
     return Fn(() => {

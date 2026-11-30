@@ -44,6 +44,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     };
     const circleSwitch = page.getByRole('switch', { name: 'Top Circle' });
     const labelSwitch = page.getByRole('switch', { name: 'Group labels' });
+    const aoSwitch = page.getByRole('switch', { name: '3D ambient occlusion' });
     await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
     await openSettings();
     assert.equal(await page.locator('.palette-option').count(), 5);
@@ -51,6 +52,8 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     assert.equal(await labelSwitch.getAttribute('aria-checked'), 'false');
     await circleSwitch.press('Space');
     await labelSwitch.click();
+    assert.equal(await aoSwitch.getAttribute('aria-checked'), 'false');
+    await aoSwitch.click();
     await page.getByRole('link', { name: 'Back to map' }).click();
     assert.equal(new URL(page.url()).searchParams.get('floor'), floor);
 
@@ -70,11 +73,13 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
 
     await page.locator('[data-camera-command=perspective]').click();
     await circle.waitFor({ state: 'hidden' });
+    await page.locator('canvas[data-view=perspective][data-map3d=gtao]').waitFor();
     await label.waitFor({ state: 'attached' });
 
     await openSettings();
     assert.equal(await circleSwitch.getAttribute('aria-checked'), 'true');
     assert.equal(await labelSwitch.getAttribute('aria-checked'), 'true');
+    assert.equal(await aoSwitch.getAttribute('aria-checked'), 'true');
     await page.evaluate(async () => {
         document.cookie = 'spin-reset-test=1; Path=/';
         sessionStorage.setItem('spin-reset-test', 'draft');
@@ -90,6 +95,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     assert.equal(resetRequests, 1);
     assert.equal(await circleSwitch.getAttribute('aria-checked'), 'false');
     assert.equal(await labelSwitch.getAttribute('aria-checked'), 'false');
+    assert.equal(await aoSwitch.getAttribute('aria-checked'), 'false');
     assert.deepEqual(await page.evaluate(async () => ({
         cookie: document.cookie, session: sessionStorage.getItem('spin-reset-test'), cache: await caches.has('spin-reset-test')
     })), { cookie: '', session: null, cache: false });

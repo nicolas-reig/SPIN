@@ -3,7 +3,7 @@ const key = 'hub-map-preferences';
 export function readMapPreferences() {
     let stored;
     try { stored = JSON.parse(localStorage.getItem(key)); } catch {}
-    return { topCircle: stored?.topCircle === true, groupLabels: stored?.groupLabels === true };
+    return { topCircle: stored?.topCircle === true, groupLabels: stored?.groupLabels === true, perspectiveAO: stored?.perspectiveAO === true };
 }
 
 export function saveMapPreferences(preferences) {

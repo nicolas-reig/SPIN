@@ -283,9 +283,9 @@ export class MapView {
             const depth = geometry.getTextureNode('depth');
             const normal = geometry.getTextureNode('normal');
             const occlusion = ao(depth, normal, camera);
-            occlusion.resolutionScale = .5;
-            occlusion.radius.value = 1.05;
-            occlusion.thickness.value = .7;
+            occlusion.resolutionScale = 1;
+            occlusion.radius.value = 2.1;
+            occlusion.thickness.value = 1.2;
             occlusion.samples.value = 24;
             const target = new THREE.RenderTarget(1, 1, { depthBuffer: false });
             const mask = resolveAmbientOcclusion(occlusion.getTextureNode(), depth, normal, camera);
@@ -304,7 +304,7 @@ export class MapView {
         // render all colors, silhouettes and hardware at native quality.
         const { target, quad, floorMaterial } = this.perspectiveAO;
         const ratio = renderer.getPixelRatio();
-        target.setSize(Math.max(1, Math.round(this.width * ratio / 2)), Math.max(1, Math.round(this.height * ratio / 2)));
+        target.setSize(Math.max(1, Math.round(this.width * ratio)), Math.max(1, Math.round(this.height * ratio)));
         const previous = renderer.getRenderTarget();
         const previousMRT = renderer.getMRT();
         try {
@@ -369,7 +369,7 @@ export class MapView {
                     }
                 }
                 this.renderer.domElement.dataset.map2d = 'shaded';
-                if (this.mode === 'perspective' && building && !this.editing && !this.perspectiveAOFailed) {
+                if (this.mode === 'perspective' && building && this.overlayPreferences.perspectiveAO && !this.editing && !this.perspectiveAOFailed) {
                     try {
                         this.renderPerspective(building);
                         this.renderer.domElement.dataset.map3d = 'gtao';

@@ -13,12 +13,19 @@ export function selectionParameters({ owner = null, available = true } = {}) {
     return `<details class="exhibit-transform selection-transform" data-selection-placement ${owner ? `data-exhibit-placement="${esc(owner)}"` : ''} open><summary ${editHelp('selectionTransformHint')}>${esc(t('transformTogether'))}</summary>${content}</details>`;
 }
 
+export function hardwareLabel(record, instanceIndex, assets) {
+    const instance = record.models[instanceIndex];
+    const asset = assets.find(item => item.id === instance.model);
+    const numbered = record.models.filter(item => item.model === instance.model).length > 1;
+    return instance.name || ((asset?.name || instance.model) + (numbered ? ` ${instanceIndex + 1}` : ''));
+}
+
 export function hardwareParameters(record, instanceIndex, assets, scope, { selected = true, expanded = selected, editable = false } = {}) {
     const instance = record.models[instanceIndex];
-    const asset = assets.find(asset => asset.id === instance.model);
-    const label = (asset?.name || instance.model) + (record.models.filter(item => item.model === instance.model).length > 1 ? ` ${instanceIndex + 1}` : '');
+    const label = hardwareLabel(record, instanceIndex, assets);
     return `<article class="model-instance ${selected ? 'active' : ''}" data-hardware-card="${instanceIndex}" data-exhibit="${esc(record.id)}">
         <div class="instance-header"><button type="button" class="quiet instance-name" data-edit-instance="${instanceIndex}" data-exhibit="${esc(record.id)}" aria-pressed="${selected}" ${editHelp('selectHardwareHint')}>${esc(label)}</button>
+        <button type="button" class="icon-button instance-rename" data-rename-instance="${instanceIndex}" data-exhibit="${esc(record.id)}" aria-label="${esc(t('renameHardware') + ': ' + label)}" title="${esc(t('renameHardware'))}">${icon('pencil-line')}</button>
         ${editable ? `<div class="item-actions"><button type="button" class="icon-button" data-duplicate-instance="${instanceIndex}" aria-label="${esc(t('duplicate') + ': ' + label)}" ${editHelp('duplicateHardwareHint')}>${icon('copy-plus')}</button><button type="button" class="icon-button danger" data-remove-instance="${instanceIndex}" aria-label="${esc(t('remove') + ': ' + label)}" ${editHelp('removeHardwareHint')}>${icon('trash')}</button></div>` : ''}</div>
         <details class="instance-placement" data-hardware-placement="${instanceIndex}" data-exhibit="${esc(record.id)}" ${expanded ? 'open' : ''}><summary ${editHelp('instancePlacementHint')}>${esc(t('hardwarePlacement'))}</summary>
             ${editable ? `<label class="sr-only" for="instance-model-${instanceIndex}">${esc(t('model'))}</label><select id="instance-model-${instanceIndex}" data-instance-model="${instanceIndex}" ${editHelp('replaceHardwareHint')}>${assets.filter(item => item.kind === 'hardware').map(item => `<option value="${esc(item.id)}" ${item.id === instance.model ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select>` : ''}
@@ -32,6 +39,6 @@ export function exhibitParameters(record, scope, { active = false, showName = fa
         <summary ${editHelp('wholeExhibitHint')}>${showName ? adaptiveExhibitName(record.name) : esc(t('exhibitTransform'))}</summary>
         ${!placement ? `<p class="small muted" data-placement-loading>${esc(t(unavailableHint))}</p>` : ''}
         ${vectorFields(placement || { ...record.transform, position: [null, null, null] }, `data-group-vector data-exhibit="${esc(record.id)}"`, scope, { group: true, disabled: !placement })}
-        ${hardware && record.models.length ? `<div class="exhibit-hardware-choices"><span class="small muted">${esc(t('modelInstances'))}</span>${record.models.map((instance, index) => `<button type="button" class="quiet" data-edit-instance="${index}" data-exhibit="${esc(record.id)}" aria-pressed="false" ${editHelp('selectHardwareHint')}>${esc(assets.find(asset => asset.id === instance.model)?.name || instance.model)} ${index + 1}</button>`).join('')}</div>` : ''}
+        ${hardware && record.models.length ? `<div class="exhibit-hardware-choices"><span class="small muted">${esc(t('modelInstances'))}</span>${record.models.map((instance, index) => `<button type="button" class="quiet" data-edit-instance="${index}" data-exhibit="${esc(record.id)}" aria-pressed="false" ${editHelp('selectHardwareHint')}>${esc(hardwareLabel(record, index, assets))}</button>`).join('')}</div>` : ''}
     </details>`;
 }

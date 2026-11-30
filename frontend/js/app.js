@@ -32,7 +32,7 @@ import { safeUrl, documentUrl, opensInBrowser } from './domain.js';
 import { copyText } from './clipboard.js';
 import { DraftStore, hasNoteDraft, hasLinkDraft, batchDraftKey, draftRecipients, editSnapshot, restoreEditSnapshot } from './drafts.js';
 import { normalizeHardwareSelection, commonTransform, hardwareSelected, wholeHardwareSelection, pickHardwareSelection } from './transform-selection.js';
-import { hardwareParameters, exhibitParameters, selectionParameters } from './placement-inspector.js';
+import { hardwareLabel, hardwareParameters, exhibitParameters, selectionParameters } from './placement-inspector.js';
 import { InspectorNavigation } from './inspector-navigation.js';
 import { installNumberDrag, updateNumberFills } from './number-drag.js';
 import { rememberedSignature, rememberSignature } from './signature.js';
@@ -899,6 +899,7 @@ function renderInspectorContent() {
         return;
     }
     const batch = isContentBatch();
+    const hardwareNames = e.models.map(instance => instance.name).filter(Boolean);
     $('#inspector').innerHTML = `
         ${batch ? selectionHeader(selectedExhibits(), selectionCount('exhibitsSelected'), iconButton('clearSelection', 'clearContentSelection', 'x')) : `<div class="inspector-header">
             <div class="inspector-tools">
@@ -910,6 +911,7 @@ function renderInspectorContent() {
                     </div>
                 </div>
             </div>
+            ${hardwareNames.length ? `<p class="hardware-subtitle">${hardwareNames.map(esc).join(' · ')}</p>` : ''}
         </div>`}
         <div class="tabs" role="tablist" aria-label="${esc(t('detail'))}">
             ${['notes', 'documentation'].map(key => `<button role="tab" id="tab-${key}" aria-controls="inspector-content" aria-selected="${tab === key}" tabindex="${tab === key ? 0 : -1}" data-tab="${key}">${esc(t(key))}</button>`).join('')}
@@ -2143,11 +2145,31 @@ async function appendHardware(record, instance, tool = gizmo) {
     applyEdit(state => state.exhibits.find(item => item.id === record.id).models.push(instance), { rebuild: true });
 }
 
+function renameHardware(id, index) {
+    const record = edit?.value.exhibits.find(item => item.id === id);
+    const instance = record?.models[index];
+    if (!instance || editSave?.saving) return;
+    const label = hardwareLabel(record, index, data().assets);
+    showDialog('renameHardware', `<div class="field"><label for="hardware-name">${esc(t('name'))}</label><input id="hardware-name" name="name" value="${esc(label)}" maxlength="160" autocomplete="off" aria-describedby="hardware-name-hint"><p class="small muted" id="hardware-name-hint">${esc(t('hardwareNameHint'))}</p></div>${footer('apply')}`, form => {
+        const name = String(form.get('name') || '').trim();
+        if (new TextEncoder().encode(name).length > 160 || /[\x00-\x1f\x7f]/.test(name)) throw Error('invalidInput');
+        closeDialog();
+        if (name === label) return;
+        applyEdit(state => {
+            const target = state.exhibits.find(item => item.id === id)?.models[index];
+            if (name) target.name = name;
+            else delete target.name;
+        }, { rebuild: true });
+        $('#inspector [data-exhibit=' + CSS.escape(id) + '][data-rename-instance="' + index + '"]')?.focus({ preventScroll: true });
+    }, 'renameHardware:' + id + ':' + index);
+    $('#hardware-name').select();
+}
+
 function removeHardware(index) {
     const record = exhibit();
     const instance = record?.models[index];
     if (!instance) return;
-    const name = data().assets.find(asset => asset.id === instance.model)?.name || instance.model;
+    const name = hardwareLabel(record, index, data().assets);
     showDialog('removeHardware', `<p>${esc(name)}</p><p class="small muted deletion-hint">${esc(t('deleteOnSave'))}</p>${footer('remove')}`, async () => {
         closeDialog();
         map?.cancelTransform();
@@ -2700,6 +2722,7 @@ document.addEventListener('click', async event => {
         if (element.dataset.editInstance !== undefined) {
             select(element.dataset.exhibit || selected, Number(element.dataset.editInstance), event.shiftKey, true); return;
         }
+        if (element.dataset.renameInstance !== undefined) { renameHardware(element.dataset.exhibit, Number(element.dataset.renameInstance)); return; }
         if (element.dataset.removeInstance !== undefined) { removeHardware(Number(element.dataset.removeInstance)); return; }
         if (element.dataset.duplicateInstance !== undefined) { await duplicateHardware(Number(element.dataset.duplicateInstance)); return; }
         if (element.dataset.format) {

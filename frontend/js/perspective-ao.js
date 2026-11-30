@@ -34,7 +34,7 @@ export function resolveAmbientOcclusion(mask, depth, normals, camera) {
                     blocked.addAssign(mask.sample(probe).r.oneMinus().mul(weight));
                 });
             }
-            result.assign(blocked.div(total).mul(.8).oneMinus());
+            result.assign(blocked.div(total).mul(1.9).min(.85).oneMinus());
         });
         return result;
     })();

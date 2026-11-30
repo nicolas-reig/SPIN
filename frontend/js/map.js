@@ -284,8 +284,8 @@ export class MapView {
             const normal = geometry.getTextureNode('normal');
             const occlusion = ao(depth, normal, camera);
             occlusion.resolutionScale = .5;
-            occlusion.radius.value = .32;
-            occlusion.thickness.value = .2;
+            occlusion.radius.value = 1.05;
+            occlusion.thickness.value = .7;
             occlusion.samples.value = 24;
             const target = new THREE.RenderTarget(1, 1, { depthBuffer: false });
             const mask = resolveAmbientOcclusion(occlusion.getTextureNode(), depth, normal, camera);

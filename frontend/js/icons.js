@@ -5,7 +5,11 @@ const attribute = value => String(value).replace(/[&"<>]/g, character => ({
 })[character]);
 
 // Lucide move/rotate and the supplied custom scale/transform SVGs.
-const transformIcons = {
+const customIcons = {
+    "brick-wall": [
+        ["rect", {"x": "3", "y": "5", "width": "18", "height": "14", "rx": "2"}],
+        ["path", {"d": "M3 12h18M12 5v7m-4 0v7m8-7v7"}]
+    ],
     "move-3d": [
         ["path", {"d": "M5 3v16h16"}],
         ["path", {"d": "m5 19 6-6"}],
@@ -41,7 +45,7 @@ const transformIcons = {
 };
 
 export function icon(name, className = '') {
-    const nodes = transformIcons[name] || icons[name];
+    const nodes = customIcons[name] || icons[name];
     if (!nodes) throw Error('Unknown icon: ' + name);
     const shapes = nodes.map(([tag, attributes]) =>
         `<${tag} ${Object.entries(attributes).map(([key, value]) => `${key}="${attribute(value)}"`).join(' ')}/>`

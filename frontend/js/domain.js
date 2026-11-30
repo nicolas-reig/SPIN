@@ -283,6 +283,11 @@ export class EditSession {
 
     changes() {
         const changes = [];
+        for (const [id, entry] of Object.entries(this.value.wallEdits || {})) {
+            if (JSON.stringify(entry.walls) !== JSON.stringify(entry.original)) {
+                changes.push({ kind: 'walls', op: 'put', id, record: entry.walls, baseRevision: entry.revision });
+            }
+        }
         const originals = new Map(this.base.exhibits.map(record => [record.id, record]));
         const currentIds = new Set(this.value.exhibits.map(record => record.id));
         const joined = new Set(this.value.exhibits.flatMap(record => record.joinedFrom || []));

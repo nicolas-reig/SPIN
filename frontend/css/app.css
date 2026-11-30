@@ -3622,3 +3622,125 @@ body.editing .exhibit-entry.active .icon-button.danger {
         transition-duration: 70ms;
     }
 }
+
+.inspector-header .app-menu {
+    position: relative;
+    flex: none;
+}
+.inspector-header .app-menu .popover {
+    inset: calc(100% + 6px) 0 auto auto;
+}
+body.wall-editing {
+    --edit-accent: #565f69;
+}
+.wall-editing #sidebar :is(.search-row, .active-filters, [data-action="newExhibit"]) {
+    display: none;
+}
+.wall-editing #sidebar .sidebar-footer {
+    margin-top: auto;
+}
+.wall-editing #map-canvas canvas:not([data-camera-dragging]) {
+    cursor: crosshair;
+}
+.wall-editing #map-canvas canvas[data-door-brush]:not([data-camera-dragging]) {
+    cursor: none;
+}
+.wall-brush-cursor {
+    position: absolute;
+    inset: 0 auto auto 0;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    width: var(--brush-diameter);
+    height: var(--brush-diameter);
+    border: 1.5px solid #303840;
+    background: #3b444c26;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #fffd;
+}
+.wall-brush-cursor {
+    display: grid;
+    place-items: center;
+    color: transparent;
+    font-weight: 700;
+}
+.wall-brush-cursor[data-erasing] {
+    color: #252d35;
+    text-shadow: 0 0 3px white;
+}
+
+
+.wall-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+.wall-centerline, .wall-handle-line {
+    fill: none;
+    stroke: #55616d;
+    stroke-width: 2px;
+}
+.wall-opening {
+    stroke-dasharray: 4 4;
+}
+.wall-anchor, .wall-handle {
+    fill: #f9fafb;
+    stroke: #525c67;
+    stroke-width: 2px;
+}
+.wall-anchor, .wall-handle {
+    pointer-events: auto;
+    touch-action: none;
+    cursor: move;
+}
+.wall-handle {
+    fill: #55616d;
+    stroke: #f9fafb;
+}
+.wall-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.wall-list-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.wall-list-item[aria-pressed=true] {
+    background: var(--edit-accent);
+    color: white;
+}
+@media (min-width: 861px) {
+    .wall-properties .wall-select-field { display: none; }
+}
+.wall-properties {
+    display: grid;
+    align-content: start;
+    gap: 12px;
+}
+.wall-properties #door-radius { accent-color: var(--edit-accent); }
+.wall-properties .field {
+    min-width: 0;
+}
+.wall-dimensions {
+    align-items: start;
+}
+.wall-dimensions .field {
+    flex: 1;
+}
+.wall-doors {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.wall-doors li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 6px;
+}

@@ -10,13 +10,13 @@ const sides = 6;
 const indicesPerSegment = sides * 6;
 const blinkPeriod = 1000;
 const blinkOn = 550;
-const travel = 1320;
-const trailLength = .14;
-const pulseCount = Math.ceil(travel * (1 + trailLength) / blinkPeriod);
-const cycle = pulseCount * blinkPeriod;
-const tipWidth = .014;
-const tipBlueStart = .80;
-const tipBlueEnd = .94;
+const fadeIn = 65;
+const fadeOut = 90;
+const speed = 5; // World units per second.
+const trailLength = .9;
+const tipWidth = .09;
+const whiteTipNear = .3;
+const whiteTipFar = 1.05;
 const white = new Color('#fff');
 
 function endpoint(object, inside) {
@@ -39,13 +39,14 @@ function arc(from, to) {
         MathUtils.clamp(distance * .015, .032, .19) / 3, sides);
 }
 
-function createBeam(geometry, capGeometry, delay) {
+function createBeam(geometry, capGeometry, { length, travel, cycle, delay, primary }) {
     const head = uniform(0), tail = uniform(0), still = uniform(0);
     const blue = uniform(new Color());
     const progress = uv().x;
-    const behindTip = head.sub(progress);
+    const behindTip = head.sub(progress).mul(length);
+    const remaining = progress.oneMinus().mul(length);
     const tipColor = smoothstep(0, tipWidth, behindTip).oneMinus()
-        .mul(smoothstep(tipBlueStart, tipBlueEnd, progress).oneMinus(), still.oneMinus());
+        .mul(smoothstep(whiteTipNear, whiteTipFar, remaining), still.oneMinus());
     const overlay = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
     const material = new MeshBasicNodeMaterial(overlay);
     material.colorNode = mix(blue, color('#fff'), tipColor.mul(.9));
@@ -59,7 +60,7 @@ function createBeam(geometry, capGeometry, delay) {
     cap.renderOrder = 2;
     beam.add(cap);
     const centers = geometry.parameters.path.getSpacedPoints(segments);
-    beam.userData.trail = { head, tail, still, blue, cap, centers, delay };
+    beam.userData.trail = { head, tail, still, blue, cap, centers, delay, length, travel, cycle, primary };
     return beam;
 }
 
@@ -76,6 +77,7 @@ export class MapExhibitLinks {
         this.startedAt = undefined;
         const sources = new Map();
         const destinations = new Map();
+        const paths = [];
         for (const { source, target } of connections) {
             const from = objects.get(source);
             const to = objects.get(target);
@@ -83,6 +85,8 @@ export class MapExhibitLinks {
             if (!sources.has(from)) sources.set(from, endpoint(from, false));
             if (!destinations.has(to)) destinations.set(to, endpoint(to, true));
             if (!sources.get(from) || !destinations.get(to)) continue;
+            const geometry = arc(sources.get(from), destinations.get(to));
+            if (!geometry) continue;
 
             if (!this.targets.has(to)) {
                 const meshes = [];
@@ -92,15 +96,27 @@ export class MapExhibitLinks {
                     meshes.push(mesh);
                     base ??= mesh.material;
                 });
-                if (!base) continue;
+                if (!base) {
+                    geometry.dispose();
+                    continue;
+                }
                 const material = base.clone();
-                this.targets.set(to, { meshes, base, material });
+                this.targets.set(to, { meshes, base, material, arrival: 0 });
                 for (const mesh of meshes) mesh.material = material;
             }
-            const geometry = arc(sources.get(from), destinations.get(to));
-            if (!geometry) continue;
-            for (let i = 0; i < pulseCount; i++) {
-                const beam = createBeam(i === 0 ? geometry : geometry.clone(), this.capGeometry, i * blinkPeriod);
+            const length = geometry.parameters.path.getLength();
+            const travel = 1000 * length / speed;
+            const targetLight = this.targets.get(to);
+            targetLight.arrival = Math.max(targetLight.arrival, travel);
+            paths.push({ geometry, length, travel, targetLight });
+        }
+        // Multiple links to the same target may depart at different times, but arrive together.
+        for (const { geometry, length, travel, targetLight } of paths) {
+            const count = Math.ceil((travel + 1000 * trailLength / speed) / blinkPeriod);
+            for (let i = 0; i < count; i++) {
+                const delay = targetLight.arrival - travel + i * blinkPeriod;
+                const beam = createBeam(i === 0 ? geometry : geometry.clone(), this.capGeometry,
+                    { length, travel, cycle: count * blinkPeriod, delay, primary: i === 0 });
                 this.group.add(beam);
                 this.beams.push(beam);
             }
@@ -111,12 +127,10 @@ export class MapExhibitLinks {
         this.startedAt ??= time;
         const elapsed = time - this.startedAt;
         for (const beam of this.beams) {
-            const { head, tail, still, blue, cap, centers, delay } = beam.userData.trail;
+            const { head, tail, still, blue, cap, centers, delay, length, travel, cycle, primary } = beam.userData.trail;
             const age = (elapsed - delay) % cycle;
-            // TubeGeometry uses arc-length UVs. One constant rate advances both ends,
-            // including the part of the trail that follows the cap into the target.
-            head.value = reducedMotion ? Number(!delay) : Math.max(0, age / travel);
-            tail.value = reducedMotion ? 0 : MathUtils.clamp(head.value - trailLength, 0, 1);
+            head.value = reducedMotion ? Number(primary) : Math.max(0, age / travel);
+            tail.value = reducedMotion ? 0 : MathUtils.clamp(head.value - trailLength / length, 0, 1);
             const front = Math.min(1, head.value);
             const start = Math.floor(tail.value * segments);
             const finish = Math.ceil(front * segments);
@@ -130,15 +144,17 @@ export class MapExhibitLinks {
                 const at = head.value * segments;
                 const segment = Math.floor(at);
                 cap.position.copy(centers[segment]).lerp(centers[segment + 1], at - segment);
-                cap.material.color.copy(color).lerp(white, .9 * (1 - MathUtils.smoothstep(head.value, tipBlueStart, tipBlueEnd)));
+                const remaining = (1 - head.value) * length;
+                cap.material.color.copy(color).lerp(white, .9 * MathUtils.smoothstep(remaining, whiteTipNear, whiteTipFar));
             }
         }
-        // Each beam arrives at the start of a fresh highlight window.
-        const sinceArrival = elapsed - travel;
-        const lit = reducedMotion || (sinceArrival >= 0 && sinceArrival % blinkPeriod < blinkOn);
-        for (const { base, material } of this.targets.values()) {
-            material.color.copy(lit ? color : base.color);
-            material.emissive.copy(base.emissive).lerp(color, lit ? .14 : 0);
+        for (const { base, material, arrival } of this.targets.values()) {
+            const phase = (elapsed - arrival) % blinkPeriod;
+            const glow = reducedMotion ? 1 : MathUtils.smoothstep(phase, 0, fadeIn) *
+                (1 - MathUtils.smoothstep(phase, blinkOn - fadeOut, blinkOn));
+            if (glow === 1) material.color.copy(color);
+            else material.color.copy(base.color).lerp(color, glow);
+            material.emissive.copy(base.emissive).lerp(color, .14 * glow);
         }
         return !reducedMotion && this.targets.size > 0;
     }

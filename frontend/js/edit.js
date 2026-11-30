@@ -94,8 +94,9 @@ function put(record, field, value) {
 
 export function editWasSaved(session, live) {
     const changes = session.changes();
-    const targets = new Set(changes.filter(change => change.op === 'put').map(change => change.record.name));
+    const targets = new Set(changes.filter(change => change.kind === 'exhibits' && change.op === 'put').map(change => change.record.name));
     return changes.length > 0 && changes.every(change => {
+        if (change.kind === 'walls') return equal(live.floors.find(floor => floor.id === change.id)?.walls, change.record);
         const records = live[change.kind];
         if (change.op === 'delete') return targets.has(change.id) || !records.some(record => record.id === change.id);
         const target = change.record.name;
@@ -116,6 +117,17 @@ export function rebaseEdit(session, live, choices = {}) {
     };
     next.change(state => {
         for (const change of session.changes()) {
+            if (change.kind === 'walls') {
+                const floor = live.floors.find(floor => floor.id === change.id);
+                const old = session.value.wallEdits[change.id];
+                const unavailable = !floor || Boolean(floor.wallsInvalid);
+                if (!unavailable && equal(floor.walls, old.walls)) continue;
+                if ((unavailable || !equal(old.original, floor.walls)) &&
+                    !choose(change, 'walls', floor?.walls && { wallNames: floor.walls.map(wall => wall.name) },
+                        { wallNames: old.walls.map(wall => wall.name) }, { unavailable })) continue;
+                (state.wallEdits ||= {})[change.id] = { original: floor.walls || [], walls: old.walls, revision: floor.wallsRevision };
+                continue;
+            }
             const base = session.base[change.kind].find(record => record.id === change.id);
             const current = state[change.kind].find(record => record.id === change.id);
             const desired = session.value[change.kind].find(record => record.id === change.id);

@@ -1,8 +1,8 @@
 import {
     Box3, Color, CubicBezierCurve3, Group, MathUtils, Mesh, MeshBasicMaterial,
-    MeshBasicNodeMaterial, SphereGeometry, TubeGeometry, Vector3
+    MeshBasicNodeMaterial, SphereGeometry, SRGBColorSpace, TubeGeometry, Vector3
 } from 'three';
-import { mix, smoothstep, uniform, uv } from 'three/tsl';
+import { mix, uniform, uv } from 'three/tsl';
 import { componentMedian } from './transform-math.js';
 
 const segments = 48;
@@ -14,8 +14,9 @@ const fadeIn = 100;
 const fadeOut = 130;
 const speed = 15; // Average travel speed in world units per second.
 const trailLength = 4.95;
-const tipWidth = .09;
-const easeStrength = .4;
+const fullColorStop = .11;
+const fadePower = Math.log(.5) / Math.log(.6); // Half opacity 60% into the fade.
+const easeStrength = .6;
 
 function endpoint(object, inside) {
     const bounds = new Box3().setFromObject(object);
@@ -39,14 +40,13 @@ function arc(from, to) {
 
 function createBeam(geometry, capGeometry, { length, travel, cycle, delay, primary }) {
     const head = uniform(0), tail = uniform(0), still = uniform(0);
-    const blue = uniform(new Color()), tipBrightness = uniform(0);
+    const selection = uniform(new Color()), leading = uniform(new Color());
     const progress = uv().x;
-    const behindTip = head.sub(progress).mul(length);
-    const tip = smoothstep(0, tipWidth, behindTip).oneMinus();
+    const trailOffset = head.sub(progress).mul(length / trailLength);
     const overlay = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
     const material = new MeshBasicNodeMaterial(overlay);
-    material.colorNode = blue.mul(tip.mul(tipBrightness).add(1));
-    const fade = behindTip.div(trailLength).oneMinus().saturate().pow(3);
+    material.colorNode = mix(leading, selection, trailOffset.div(fullColorStop).saturate());
+    const fade = trailOffset.sub(fullColorStop).div(1 - fullColorStop).saturate().pow(fadePower).oneMinus();
     material.opacityNode = mix(fade, .8, still)
         .mul(progress.lessThanEqual(head).and(progress.greaterThanEqual(tail)).select(1, 0));
     const beam = new Mesh(geometry, material);
@@ -56,7 +56,7 @@ function createBeam(geometry, capGeometry, { length, travel, cycle, delay, prima
     cap.renderOrder = 2;
     beam.add(cap);
     const centers = geometry.parameters.path.getSpacedPoints(segments);
-    beam.userData.trail = { head, tail, still, blue, tipBrightness, cap, centers, delay, length, travel, cycle, primary };
+    beam.userData.trail = { head, tail, still, selection, leading, cap, centers, delay, length, travel, cycle, primary };
     return beam;
 }
 
@@ -122,8 +122,11 @@ export class MapExhibitLinks {
     render(time, color, reducedMotion) {
         this.startedAt ??= time;
         const elapsed = time - this.startedAt;
+        const { h, s } = color.getHSL({}, SRGBColorSpace);
+        // In sRGB, this is the selection hue at 10% HSV saturation and full value.
+        const pale = new Color().setHSL(h, s > 0 ? 1 : 0, s > 0 ? .95 : 1, SRGBColorSpace);
         for (const beam of this.beams) {
-            const { head, tail, still, blue, tipBrightness, cap, centers, delay, length, travel, cycle, primary } = beam.userData.trail;
+            const { head, tail, still, selection, leading, cap, centers, delay, length, travel, cycle, primary } = beam.userData.trail;
             const age = (elapsed - delay) % cycle;
             const time = Math.max(0, age / travel);
             // Keep a little forward motion near arrival and clear the remaining trail after it.
@@ -136,15 +139,15 @@ export class MapExhibitLinks {
             beam.visible = front > tail.value;
             beam.geometry.setDrawRange(start * indicesPerSegment, Math.max(0, finish - start) * indicesPerSegment);
             still.value = Number(reducedMotion);
-            blue.value.copy(color);
-            tipBrightness.value = reducedMotion ? 0 : .26 * (1 - front);
+            selection.value.copy(color);
+            leading.value.copy(color).lerp(pale, reducedMotion ? 0 : 1 - front);
 
             cap.visible = beam.visible && !reducedMotion && head.value < 1;
             if (cap.visible) {
                 const at = head.value * segments;
                 const segment = Math.floor(at);
                 cap.position.copy(centers[segment]).lerp(centers[segment + 1], at - segment);
-                cap.material.color.copy(color).multiplyScalar(1 + tipBrightness.value);
+                cap.material.color.copy(leading.value);
             }
         }
         for (const { base, material, arrival } of this.targets.values()) {

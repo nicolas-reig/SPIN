@@ -139,22 +139,31 @@ test('linked targets change material as the arc reaches them and restore their s
     const { travel, length } = first.userData.trail;
     assert.ok(Math.abs(1000 * length / travel - 15) < 1e-9);
     links.render(travel / 4, color, false);
-    assert.ok(Math.abs(first.userData.trail.head.value - .38125) < 1e-9);
-    assert.equal(first.userData.trail.cap.visible, true);
+    assert.ok(Math.abs(first.userData.trail.head.value - .446875) < 1e-9);
+    const { cap, leading, selection } = first.userData.trail;
+    assert.equal(cap.visible, true);
+    const earlyColor = leading.value.clone();
+    const { h } = color.getHSL({}, THREE.SRGBColorSpace);
+    const pale = new THREE.Color().setHSL(h, 1, .95, THREE.SRGBColorSpace);
+    assert.ok(earlyColor.equals(color.clone().lerp(pale, 1 - first.userData.trail.head.value)));
+    assert.ok(selection.value.equals(color));
+    assert.ok(cap.material.color.equals(earlyColor), 'the rounded end uses the leading gradient color');
     assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
     links.render(travel / 2, color, false);
-    assert.equal(first.userData.trail.head.value, .65);
-    assert.equal(first.userData.trail.tail.value, Math.max(0, .65 - 4.95 / length));
+    assert.ok(Math.abs(first.userData.trail.head.value - .725) < 1e-9);
+    assert.ok(Math.abs(first.userData.trail.tail.value - Math.max(0, .725 - 4.95 / length)) < 1e-9);
     links.render(travel - 10, color, false);
     assert.equal(first.userData.trail.cap.material.opacity, 1);
-    assert.ok(first.userData.trail.cap.material.color.equals(color.clone().multiplyScalar(1 + first.userData.trail.tipBrightness.value)),
-        'the cap keeps the trail hue while its brightness eases toward the target');
+    assert.ok(leading.value.equals(color.clone().lerp(pale, 1 - first.userData.trail.head.value)));
+    assert.ok(cap.material.color.equals(leading.value));
     assert.ok(target.material.color.equals(base.color));
 
     for (const arrival of [travel, travel + 1000]) {
         links.render(arrival, color, false);
         assert.equal(links.beams.filter(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9).length, 1);
         assert.ok(target.material.color.equals(base.color), 'the fade starts at arrival');
+        const arriving = links.beams.find(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9);
+        assert.equal(arriving.userData.trail.leading.value.getHex(), color.getHex(), 'the gradient returns to the selection color at arrival');
         for (const time of [arrival + 85, arrival + 440]) {
             links.render(time, color, false);
             assert.ok(!target.material.color.equals(color) && !target.material.color.equals(base.color), 'the transition blends the colors');

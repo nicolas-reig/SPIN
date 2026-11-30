@@ -222,7 +222,7 @@ The full supported structure is:
 | `floor` | An existing floor number. Use a JSON integer, or `null` for no assignment. | No assigned floor. A reference to a missing floor also becomes unassigned. |
 | `status` | `ok`, `problem` or `retired`; see the table below. | Ok. Unrecognized values also fall back to Ok. |
 | `transform` | Shared placement applied to the whole exhibit. | Identity: no movement or rotation, scale 1. |
-| `models` | Hardware instances, each with a `model` path and optional `transform`. | No hardware. |
+| `models` | Hardware instances, each with a `model` path, optional `transform`, and optional `name` (up to 160 UTF-8 bytes). An omitted or empty name uses the library label. The name applies only to that instance. | No hardware. |
 | `views` | Optional `2D` and `3D` camera presets. | Automatic framing of the exhibit's hardware. |
 | `automaticFocus` | App-generated 3D focus direction and its placement fingerprint. | The browser calculates the direction the first time it needs it. |
 | `lastEditedBy` | The name from the last signed structural Save in edit mode. It is a single attribution, not a history. Status changes do not update it. | Empty. |

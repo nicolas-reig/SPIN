@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rename } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
@@ -16,6 +16,10 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
         const parent = path.join(installation.root, 'Exponate');
         await rename(path.join(parent, exhibit.id), path.join(parent, groupedName(exhibit)));
     }
+    const metadataPath = path.join(installation.root, 'Exponate', groupedName(first), '.exhibit.json');
+    const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+    metadata.models[0].name = 'Control display Ω';
+    await writeFile(metadataPath, JSON.stringify(metadata));
     const browser = await chromium.launch({
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
         ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
@@ -58,6 +62,12 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     assert.ok(width >= 44 && height >= 44);
     await page.mouse.click(x + width / 2, y + height / 2);
     assert.equal(await page.locator('[data-select=' + JSON.stringify(groupedName(first)) + ']').getAttribute('aria-pressed'), 'true');
+    const subtitle = page.locator('#inspector .inspector-header .hardware-subtitle');
+    assert.equal(await subtitle.textContent(), 'Control display Ω');
+    assert.equal(await page.locator('.map-hardware-tag').count(), 0);
+    await page.locator('[data-select=' + JSON.stringify(groupedName(second)) + ']').click();
+    assert.equal(await subtitle.count(), 0);
+
     await page.locator('[data-camera-command=perspective]').click();
     await circle.waitFor({ state: 'hidden' });
     await label.waitFor({ state: 'attached' });

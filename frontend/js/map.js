@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import { mrt, normalView, output, pass, screenUV, texture, vec3, vec4 } from 'three/tsl';
-import { resolveAmbientOcclusion } from './perspective-ao.js';
-import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { PerspectiveAO } from './perspective-ao.js';
 import {
     GLTFLoader
 } from 'three/addons/loaders/GLTFLoader.js';
@@ -274,67 +272,8 @@ export class MapView {
         this.transform?.setColors(...axes);
         this.requestRender();
     }
-    renderPerspective(building) {
-        const { renderer, scene, camera } = this;
-        if (this.perspectiveAO?.camera !== camera) {
-            this.disposePerspectiveAO();
-            const geometry = pass(scene, camera, { samples: 0 });
-            geometry.setMRT(mrt({ output, normal: normalView }));
-            const depth = geometry.getTextureNode('depth');
-            const normal = geometry.getTextureNode('normal');
-            const occlusion = ao(depth, normal, camera);
-            occlusion.resolutionScale = 1;
-            occlusion.radius.value = 2.1;
-            occlusion.thickness.value = 1.2;
-            occlusion.samples.value = 24;
-            const target = new THREE.RenderTarget(1, 1, { depthBuffer: false });
-            const mask = resolveAmbientOcclusion(occlusion.getTextureNode(), depth, normal, camera);
-            const maskMaterial = new THREE.MeshBasicNodeMaterial({ toneMapped: false, depthTest: false, depthWrite: false });
-            maskMaterial.fragmentNode = vec4(vec3(mask), 1);
-            const quad = new THREE.QuadMesh(maskMaterial);
-            const floorMaterial = new THREE.MeshStandardNodeMaterial({
-                roughness: this.materials.floor.roughness, metalness: this.materials.floor.metalness,
-                side: this.materials.floor.side
-            });
-            floorMaterial.aoNode = texture(target.texture, screenUV).r;
-            this.perspectiveAO = { camera, geometry, occlusion, target, quad, floorMaterial };
-        }
-
-        // Render a light mask separately, then let the usual multisampled scene
-        // render all colors, silhouettes and hardware at native quality.
-        const { target, quad, floorMaterial } = this.perspectiveAO;
-        const ratio = renderer.getPixelRatio();
-        target.setSize(Math.max(1, Math.round(this.width * ratio)), Math.max(1, Math.round(this.height * ratio)));
-        const previous = renderer.getRenderTarget();
-        const previousMRT = renderer.getMRT();
-        try {
-            renderer.setRenderTarget(target);
-            quad.render(renderer);
-        } finally {
-            renderer.setRenderTarget(previous);
-            renderer.setMRT(previousMRT);
-        }
-        floorMaterial.color.copy(this.materials.floor.color);
-        const meshes = [];
-        building.traverse(mesh => {
-            if (!mesh.isMesh || mesh.material !== this.materials.floor) return;
-            meshes.push(mesh);
-            mesh.material = floorMaterial;
-        });
-        try {
-            renderer.render(scene, camera);
-        } finally {
-            for (const mesh of meshes) mesh.material = this.materials.floor;
-        }
-    }
     disposePerspectiveAO() {
-        const effects = this.perspectiveAO;
-        if (!effects) return;
-        effects.floorMaterial.dispose();
-        effects.quad.material.dispose();
-        effects.target.dispose();
-        effects.occlusion.dispose();
-        effects.geometry.dispose();
+        this.perspectiveAO?.dispose();
         this.perspectiveAO = null;
     }
     requestRender() {
@@ -369,11 +308,14 @@ export class MapView {
                     }
                 }
                 this.renderer.domElement.dataset.map2d = 'shaded';
-                if (this.mode === 'perspective' && building && this.overlayPreferences.perspectiveAO && !this.editing && !this.perspectiveAOFailed) {
+                if (this.mode === 'perspective' && building && this.overlayPreferences.perspectiveAO && !this.editing &&
+                    !this.perspectiveAOFailed && TopView.supported(this.renderer)) {
                     try {
-                        this.renderPerspective(building);
-                        this.renderer.domElement.dataset.map3d = 'gtao';
-                        return;
+                        this.perspectiveAO ??= new PerspectiveAO(this.materials.floor);
+                        if (this.perspectiveAO.render(this.renderer, this.scene, this.camera, building, this.root)) {
+                            this.renderer.domElement.dataset.map3d = 'height-field';
+                            return;
+                        }
                     } catch (error) {
                         this.perspectiveAOFailed = true;
                         this.disposePerspectiveAO();
@@ -431,6 +373,7 @@ export class MapView {
         reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits
     } = {}) {
         this.cancelTransform();
+        this.perspectiveAO?.invalidate();
         if (this.data?.assets !== data.assets) this.assetRevisions = new Map(data.assets.map(asset => [asset.id, asset.revision]));
         this.data = data;
         this.savedExhibits = savedExhibits;

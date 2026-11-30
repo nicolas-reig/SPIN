@@ -1,41 +1,136 @@
-import { abs, dot, float, Fn, getViewPosition, If, textureSize, uniform, uv, vec2 } from 'three/tsl';
+import {
+    Box3, Color, DoubleSide, HalfFloatType, LinearMipmapLinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, OrthographicCamera,
+    RenderTarget, Scene, Vector2, Vector3
+} from 'three';
+import { float, Fn, normalWorld, positionWorld, smoothstep, texture, uniform, vec2, vec4 } from 'three/tsl';
 
-// Resolve the GTAO mask only from samples on the same surface.
-export function resolveAmbientOcclusion(mask, depth, normals, camera) {
-    const inverseProjection = uniform(camera.projectionMatrixInverse);
+const reach = 3.2;
+const directions = 12;
+const distances = [.055, .13, .25, .44, .71].map(fraction => fraction * reach);
+
+function floorOcclusion(surface, origin, size, texelsPerMeter) {
     return Fn(() => {
-        const at = uv();
-        const centerDepth = depth.sample(at).r;
-        const result = float(1).toVar();
-        If(centerDepth.lessThan(.999999), () => {
-            const center = getViewPosition(at, centerDepth, inverseProjection);
-            const normal = normals.sample(at).rgb.normalize();
-            const size = vec2(textureSize(mask, 0));
-            const depthSize = vec2(textureSize(depth, 0));
-            const grid = at.mul(size).sub(.5);
-            const nearest = grid.round();
-            const blocked = float(0).toVar();
-            // A small unoccluded weight fills pixels where every neighbor is on another surface.
-            const total = float(.06).toVar();
-            for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) {
-                const pixel = nearest.add(vec2(x, y)).clamp(vec2(0), size.sub(1));
-                const probe = pixel.add(.5).div(size);
-                const depthUV = probe.mul(depthSize).floor().add(.5).div(depthSize);
-                const probeDepth = depth.sample(depthUV).r;
-                If(probeDepth.lessThan(.999999), () => {
-                    const other = getViewPosition(depthUV, probeDepth, inverseProjection);
-                    const planeDistance = abs(dot(normal, other.sub(center)));
-                    const samePlane = planeDistance.mul(45).oneMinus().saturate();
-                    const sameNormal = dot(normal, normals.sample(depthUV).rgb.normalize()).max(0).pow(8);
-                    const offset = pixel.sub(grid);
-                    const distance = dot(offset, offset).mul(.8).add(1);
-                    const weight = samePlane.mul(sameNormal).div(distance);
-                    total.addAssign(weight);
-                    blocked.addAssign(mask.sample(probe).r.oneMinus().mul(weight));
-                });
+        const uv = positionWorld.xz.sub(origin).div(size);
+        const occlusion = float(0).toVar();
+        // Integrate the highest nearby horizon in each direction of the upper hemisphere.
+        for (let i = 0; i < directions; i++) {
+            const angle = i * 2 * Math.PI / directions;
+            const direction = vec2(Math.cos(angle), Math.sin(angle)).div(size);
+            const horizon = float(0).toVar();
+            for (const distance of distances) {
+                // Filter progressively wider patches to cover the gap between distant taps.
+                const level = texelsPerMeter.mul(.08 + distance * .62).log2().max(0);
+                const neighbor = surface.sample(uv.add(direction.mul(distance))).level(level);
+                const height = neighbor.r.div(neighbor.a.max(.001));
+                const rise = height.sub(positionWorld.y).sub(.035 + distance * .18).max(0);
+                const blocked = rise.pow2().div(rise.pow2().add(distance * distance));
+                const weight = 1 - (distance / reach) ** 1.6;
+                horizon.assign(horizon.max(blocked.mul(neighbor.a, weight)));
             }
-            result.assign(blocked.div(total).mul(1.9).min(.85).oneMinus());
-        });
-        return result;
+            occlusion.addAssign(horizon);
+        }
+        return occlusion.mul(1.35 / directions)
+            .mul(smoothstep(.2, .85, normalWorld.y)).min(.8).oneMinus();
     })();
+}
+
+export class PerspectiveAO {
+    constructor(base) {
+        this.capture = new RenderTarget(1, 1, {
+            type: HalfFloatType, minFilter: LinearMipmapLinearFilter, generateMipmaps: true
+        });
+        this.camera = new OrthographicCamera();
+        this.scene = new Scene();
+        this.origin = uniform(new Vector2());
+        this.size = uniform(new Vector2());
+        this.texelsPerMeter = uniform(1);
+        this.heightMaterial = new MeshBasicNodeMaterial({ side: DoubleSide, toneMapped: false });
+        this.heightMaterial.fragmentNode = vec4(positionWorld.y, 0, 0, 1);
+        this.scene.overrideMaterial = this.heightMaterial;
+        this.material = new MeshStandardNodeMaterial({
+            roughness: base.roughness, metalness: base.metalness, side: base.side
+        });
+        this.material.aoNode = floorOcclusion(texture(this.capture.texture), this.origin, this.size, this.texelsPerMeter);
+        this.base = base;
+    }
+
+    invalidate() {
+        this.root = null;
+    }
+
+    prepare(renderer, root) {
+        if (this.root === root) return this.ready;
+        this.root = root;
+        this.ready = false;
+        const bounds = new Box3().setFromObject(root);
+        if (bounds.isEmpty()) return false;
+        const center = bounds.getCenter(new Vector3());
+        const size = bounds.getSize(new Vector3());
+        this.size.value.set(size.x + 2 * reach, size.z + 2 * reach);
+        const { x: width, y: height } = this.size.value;
+        this.origin.value.set(center.x - width / 2, center.z - height / 2);
+        // Texels have a fixed world size. Cap the longest dimension for large floors.
+        const density = Math.min(40, 2048 / Math.max(width, height));
+        this.texelsPerMeter.value = density;
+        this.capture.setSize(Math.ceil(width * density), Math.ceil(height * density));
+        const { camera } = this;
+        camera.left = -width / 2;
+        camera.right = width / 2;
+        camera.top = height / 2;
+        camera.bottom = -height / 2;
+        camera.near = .05;
+        camera.far = size.y + 2;
+        camera.up.set(0, 0, -1);
+        camera.position.set(center.x, bounds.max.y + 1, center.z);
+        camera.lookAt(center);
+        camera.updateProjectionMatrix();
+
+        const previous = renderer.getRenderTarget();
+        const previousMRT = renderer.getMRT();
+        const clearColor = renderer.getClearColor(new Color());
+        const clearAlpha = renderer.getClearAlpha();
+        const autoClear = renderer.autoClear;
+        // Capture the real floor and exhibit geometry, including off-camera blockers.
+        // The temporary scene shares vertex buffers and has no camera tools or overlays.
+        const copy = root.clone();
+        this.scene.add(copy);
+        try {
+            renderer.autoClear = true;
+            renderer.setClearColor(0, 0);
+            renderer.setMRT(null);
+            renderer.setRenderTarget(this.capture);
+            renderer.render(this.scene, camera);
+            this.ready = true;
+        } finally {
+            copy.removeFromParent();
+            renderer.setRenderTarget(previous);
+            renderer.setMRT(previousMRT);
+            renderer.setClearColor(clearColor, clearAlpha);
+            renderer.autoClear = autoClear;
+        }
+        return true;
+    }
+
+    render(renderer, scene, camera, building, root) {
+        if (!this.prepare(renderer, root)) return false;
+        const meshes = [];
+        this.material.color.copy(this.base.color);
+        building.traverse(mesh => {
+            if (!mesh.isMesh || mesh.material !== this.base) return;
+            meshes.push(mesh);
+            mesh.material = this.material;
+        });
+        try {
+            renderer.render(scene, camera);
+        } finally {
+            for (const mesh of meshes) mesh.material = this.base;
+        }
+        return true;
+    }
+
+    dispose() {
+        this.capture.dispose();
+        this.heightMaterial.dispose();
+        this.material.dispose();
+    }
 }

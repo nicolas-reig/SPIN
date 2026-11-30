@@ -73,7 +73,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
 
     await page.locator('[data-camera-command=perspective]').click();
     await circle.waitFor({ state: 'hidden' });
-    await page.locator('canvas[data-view=perspective][data-map3d=gtao]').waitFor();
+    await page.locator('canvas[data-view=perspective][data-map3d=height-field]').waitFor();
     await label.waitFor({ state: 'attached' });
 
     await openSettings();

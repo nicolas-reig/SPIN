@@ -474,6 +474,12 @@ final class Store
                     } catch (ApiError) {
                         continue;
                     }
+                    try {
+                        $name = self::hardwareName($instance['name'] ?? null);
+                        if ($name !== '') $models[array_key_last($models)]['name'] = $name;
+                    } catch (ApiError) {
+                        // A malformed optional label should not hide a valid model.
+                    }
                 }
             }
             $content = $this->human->read($id);
@@ -530,7 +536,10 @@ final class Store
             if (!is_string($model) || !in_array($model, $modelIds, true) || !str_starts_with($model, 'HardwareModels/')) {
                 throw new ApiError('invalidModel');
             }
-            $models[] = ['model' => $model, 'transform' => self::transform($instance['transform'] ?? null)];
+            $entry = ['model' => $model, 'transform' => self::transform($instance['transform'] ?? null)];
+            $name = self::hardwareName($instance['name'] ?? null);
+            if ($name !== '') $entry['name'] = $name;
+            $models[] = $entry;
         }
         if (count($models) > 100) {
             throw new ApiError('invalidModel');
@@ -547,6 +556,13 @@ final class Store
             'lastEditedBy' => $signature
         ];
         return $meta;
+    }
+
+    private static function hardwareName(mixed $name): string
+    {
+        $name = self::text($name ?? '', 160, false);
+        if (preg_match('/[\x00-\x1f\x7f]/', $name)) throw new ApiError('invalidInput');
+        return $name;
     }
 
     private function structure(array $payload, array $snapshot, string $signature): void

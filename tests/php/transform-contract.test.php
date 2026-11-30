@@ -87,6 +87,18 @@ try {
     testCheck($record['transform'] == $boundary && $record['models'][0]['transform'] == $boundary && $record['floorId'] === '-7', 'Inclusive numeric boundaries and negative floor assignments must round-trip through signed saves');
     $stored = json_decode(file_get_contents($metaPath), true, 128, JSON_THROW_ON_ERROR);
     testCheck($stored['floor'] === -7 && $stored['lastEditedBy'] === 'Synthetic Tester', 'Saves must retain the documented integer floor representation and signature');
+    $named = $record;
+    $named['views'] = [];
+    $named['models'][] = $named['models'][0];
+    $named['models'][0]['name'] = 'Control display Ω';
+    $afterRename = testExhibit(testStructure($store, $named, 'hardware_name_001'), $id);
+    testCheck($afterRename['models'][0]['name'] === 'Control display Ω', 'An instance label round-trips');
+    testCheck(!isset($afterRename['models'][1]['name']), 'A second instance of the same model retains its default label');
+    testCheck(file_get_contents($assets . '/' . $model) === 'synthetic hardware bytes', 'The library model stays intact');
+    $named['models'][0]['name'] = '';
+    $afterClear = testExhibit(testStructure($store, $named, 'hardware_name_002'), $id);
+    testCheck(!isset($afterClear['models'][0]['name']), 'Clearing a label restores the default');
+
     foreach ([[-1, 0, 1], [0, 0, 0], [-1000, .00001, 1000]] as $index => $scale) {
         $signed = ['position' => [1, 2, 3], 'rotation' => [0, 45, 0], 'scale' => $scale];
         $saved = testStructure($store, [

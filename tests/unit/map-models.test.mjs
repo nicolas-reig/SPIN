@@ -139,15 +139,16 @@ test('linked targets change material as the arc reaches them and restore their s
     const { travel, length } = first.userData.trail;
     assert.ok(Math.abs(1000 * length / travel - 15) < 1e-9);
     links.render(travel / 4, color, false);
-    assert.ok(Math.abs(first.userData.trail.head.value - .5125) < 1e-9);
+    assert.ok(Math.abs(first.userData.trail.head.value - .38125) < 1e-9);
     assert.equal(first.userData.trail.cap.visible, true);
     assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
     links.render(travel / 2, color, false);
-    assert.equal(first.userData.trail.head.value, .8);
-    assert.equal(first.userData.trail.tail.value, .8 - 1.65 / length);
+    assert.equal(first.userData.trail.head.value, .65);
+    assert.equal(first.userData.trail.tail.value, Math.max(0, .65 - 4.95 / length));
     links.render(travel - 10, color, false);
     assert.equal(first.userData.trail.cap.material.opacity, 1);
-    assert.ok(first.userData.trail.cap.material.color.equals(color), 'the cap stays opaque and becomes blue before it arrives');
+    assert.ok(first.userData.trail.cap.material.color.equals(color.clone().multiplyScalar(1 + first.userData.trail.tipBrightness.value)),
+        'the cap keeps the trail hue while its brightness eases toward the target');
     assert.ok(target.material.color.equals(base.color));
 
     for (const arrival of [travel, travel + 1000]) {
@@ -168,7 +169,7 @@ test('linked targets change material as the arc reaches them and restore their s
             assert.ok(links.beams.every(beam => beam.userData.trail.head.value !== 1), 'no beam arrives in the off interval');
         }
     }
-    links.render(travel + 190, color, false);
+    links.render(travel + 340, color, false);
     assert.equal(first.visible, false, 'the trail advances fully into the exhibit before the pulse repeats');
     assert.equal(links.render(travel + 1550, color, true), false);
     assert.equal(first.geometry.drawRange.count, first.geometry.index.count);

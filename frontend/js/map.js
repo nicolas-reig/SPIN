@@ -16,6 +16,7 @@ import { dispose, disposeMaterials, replaceMaterials } from './model-resources.j
 import { boundsScale, boundsCorners, aimCamera, limitCameraHeight, frameBounds, controlLimits, clippingPlanes, clearViewport } from './camera-framing.js';
 import { focusGeometry, nextBestView, birdFocusView } from './camera-focus.js';
 import { MapOverlays } from './map-overlays.js';
+import { MapExhibitLinks } from './map-exhibit-links.js';
 
 const perspectiveFocusPadding = .72;
 
@@ -97,6 +98,9 @@ export class MapView {
         if (params.has('no3d')) throw Error('mapUnavailable');
         const style = params.get('map2d');
         this.topStyle = ['shaded', 'height', 'thickness'].includes(style) ? style : 'thickness';
+        this.linkMotion = matchMedia('(prefers-reduced-motion: reduce)');
+        this.onLinkMotionChange = () => this.requestRender();
+        this.linkMotion.addEventListener('change', this.onLinkMotionChange);
         this.renderer = new THREE.WebGPURenderer({
             antialias: true,
             forceWebGL: params.has('webgl')
@@ -273,11 +277,12 @@ export class MapView {
     }
     requestRender() {
         if (this.frame || !this.renderer) return;
-        this.frame = requestAnimationFrame(async () => {
+        this.frame = requestAnimationFrame(async time => {
             this.frame = 0;
             try {
                 if (this.boundsDirty || this.cameraLimitsDirty) this.updateCameraLimits();
                 this.transform?.update();
+                if (this.linkHighlights?.render(time, this.materials.selection.color, this.linkMotion.matches)) this.requestRender();
                 const offset = this.camera.position.clone().sub(this.controls.target);
                 this.renderer.domElement.dataset.cameraOffset = coordinateVector(offset.toArray()).join(',');
                 this.onCamera(this.navigationState());
@@ -338,6 +343,7 @@ export class MapView {
     clearScene() {
         this.transform?.setSelection([]);
         this.topView?.clear();
+        this.linkHighlights?.clear();
         this.scene.remove(this.root);
         dispose(this.root, this.sharedMaterials);
         this.root = new THREE.Group();
@@ -350,7 +356,7 @@ export class MapView {
         this.requestRender();
     }
     async setData(data, floorId, selected, editing = false, {
-        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits
+        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits, links = []
     } = {}) {
         this.cancelTransform();
         if (this.data?.assets !== data.assets) this.assetRevisions = new Map(data.assets.map(asset => [asset.id, asset.revision]));
@@ -360,6 +366,7 @@ export class MapView {
         this.selection = new Set(selection);
         this.hardwareSelection = hardwareSelection;
         this.editing = editing;
+        this.links = links;
         const floor = data.floors.find(f => f.id === floorId);
         if (!floor) {
             this.generation++;
@@ -450,6 +457,7 @@ export class MapView {
                 return;
             }
             this.topView?.clear();
+            this.linkHighlights?.clear();
             this.scene.remove(this.root);
             dispose(this.root, this.sharedMaterials);
             this.root = next;
@@ -494,6 +502,7 @@ export class MapView {
     }
     highlight(id) {
         this.selected = id;
+        this.linkHighlights?.clear();
         const hardware = new Set(this.hardwareSelection.map(transformKey));
         for (const [exhibitId, group] of this.objects) {
             for (const [instanceIndex, holder] of group.children.entries()) {
@@ -502,6 +511,10 @@ export class MapView {
                     this.exhibitMaterial(group.userData.status, chosen);
                 holder.traverse(mesh => { if (mesh.isMesh) mesh.material = material; });
             }
+        }
+        if (!this.editing && this.links?.length) {
+            this.linkHighlights ??= new MapExhibitLinks(this.scene);
+            this.linkHighlights.set(this.links, this.objects);
         }
         this.transform?.setSelection(this.transformEntries());
         this.requestRender();
@@ -1000,6 +1013,8 @@ export class MapView {
         this.observer?.disconnect();
         this.controls?.dispose();
         this.transform?.dispose();
+        this.linkMotion?.removeEventListener('change', this.onLinkMotionChange);
+        this.linkHighlights?.dispose();
         dispose(this.scene, this.sharedMaterials);
         disposeMaterials(this.sharedMaterials);
         this.topView?.dispose();

@@ -36,3 +36,11 @@ export function markdown(source, exhibitId = '') {
     }
     return render(defaultMarkdownParser.parse(String(source)));
 }
+
+export function markdownLinkUrls(source) {
+    const urls = new Set();
+    defaultMarkdownParser.parse(String(source)).descendants(node => {
+        for (const mark of node.marks) if (mark.type.name === 'link') urls.add(mark.attrs.href);
+    });
+    return [...urls];
+}

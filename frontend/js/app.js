@@ -29,6 +29,7 @@ import { editHelp, transformNumber, viewPresets, exhibitName, newExhibit, duplic
 import { icon } from './icons.js';
 import { colorMode, onColorModeChange } from './colors.js';
 import { safeUrl, documentUrl, opensInBrowser } from './domain.js';
+import { exhibitLinks } from './exhibit-link-targets.js';
 import { copyText } from './clipboard.js';
 import { DraftStore, hasNoteDraft, hasLinkDraft, batchDraftKey, draftRecipients, editSnapshot, restoreEditSnapshot } from './drafts.js';
 import { normalizeHardwareSelection, commonTransform, hardwareSelected, wholeHardwareSelection, pickHardwareSelection } from './transform-selection.js';
@@ -698,10 +699,14 @@ async function initializeMap() {
     }
 }
 async function updateMap(reset = false) {
-    if (map) await map.setData(data(), floorId, selected, Boolean(edit), {
-        reset, selection: [...selectionIds()], hardwareSelection: edit ? hardwareSelection : [],
-        savedExhibits: (edit?.base || snapshot).exhibits
-    });
+    if (map) {
+        const selection = [...selectionIds()];
+        await map.setData(data(), floorId, selected, Boolean(edit), {
+            reset, selection, hardwareSelection: edit ? hardwareSelection : [],
+            savedExhibits: (edit?.base || snapshot).exhibits,
+            links: edit ? [] : exhibitLinks(data(), selection, floorId, location.href)
+        });
+    }
     updateTransformFields(null, { groupsOnly: true });
 }
 

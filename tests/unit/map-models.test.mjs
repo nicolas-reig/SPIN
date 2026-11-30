@@ -716,3 +716,33 @@ test('hardware and whole-exhibit selection use purple selected material and mute
     assert.ok(meshes(view.objects.get('first')).every(mesh => mesh.material === view.materials.selection));
     view.destroy();
 });
+
+test('linked targets change material as the arc reaches them and restore their status when selection clears', async () => {
+    const { view } = makeView();
+    const data = dataset();
+    await view.setData(data, 'floor', 'first', false, { links: [{ source: 'first', target: 'second' }] });
+    const links = view.linkHighlights;
+    assert.equal(links.beams.length, 1);
+    const target = meshes(view.objects.get('second'))[0];
+    const base = view.materials.problem;
+    assert.notEqual(target.material, base);
+    const disposed = disposals(target.material);
+    const color = view.materials.selection.color;
+    assert.equal(links.render(0, color, false), true);
+    assert.equal(target.material.color.getHex(), base.color.getHex());
+    assert.equal(links.beams[0].visible, false);
+    links.render(1100, color, false);
+    assert.equal(links.beams[0].visible, true);
+    assert.ok(links.beams[0].geometry.drawRange.count < links.beams[0].geometry.index.count);
+    links.render(1790, color, false);
+    assert.equal(target.material.color.getHex(), color.getHex());
+    links.render(2690, color, false);
+    assert.equal(target.material.color.getHex(), base.color.getHex());
+    assert.equal(links.render(2690, color, true), false);
+    assert.equal(links.beams[0].geometry.drawRange.count, links.beams[0].geometry.index.count);
+    await view.setData(data, 'floor', null);
+    assert.equal(links.beams.length, 0);
+    assert.equal(target.material, base);
+    assert.equal(disposed(), 1);
+    view.destroy();
+});

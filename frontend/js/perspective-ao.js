@@ -1,32 +1,31 @@
 import {
-    Box3, Color, DoubleSide, HalfFloatType, LinearMipmapLinearFilter, MeshBasicNodeMaterial, MeshStandardNodeMaterial, OrthographicCamera,
-    RenderTarget, Scene, Vector2, Vector3
+    Box3, Color, DoubleSide, HalfFloatType, LinearMipmapLinearFilter, MeshBasicNodeMaterial,
+    MeshStandardNodeMaterial, OrthographicCamera, RenderTarget, Scene, Vector2, Vector3
 } from 'three';
 import { float, Fn, normalWorld, positionWorld, smoothstep, texture, uniform, vec2, vec4 } from 'three/tsl';
 
 const reach = 3.2;
-const directions = 12;
-const distances = [.055, .13, .25, .44, .71].map(fraction => fraction * reach);
+const directions = 16;
+const distances = [.038, .085, .16, .285, .47, .73].map(fraction => fraction * reach);
 
-function floorOcclusion(surface, origin, size, texelsPerMeter) {
+function floorOcclusion(surface, origin, size, heightOrigin, levels) {
     return Fn(() => {
         const uv = positionWorld.xz.sub(origin).div(size);
+        const receiver = positionWorld.y.sub(heightOrigin);
         const occlusion = float(0).toVar();
         // Integrate the highest nearby horizon in each direction of the upper hemisphere.
         for (let i = 0; i < directions; i++) {
             const angle = i * 2 * Math.PI / directions;
             const direction = vec2(Math.cos(angle), Math.sin(angle)).div(size);
             const horizon = float(0).toVar();
-            for (const distance of distances) {
-                // Filter progressively wider patches to cover the gap between distant taps.
-                const level = texelsPerMeter.mul(.08 + distance * .62).log2().max(0);
-                const neighbor = surface.sample(uv.add(direction.mul(distance))).level(level);
+            distances.forEach((distance, index) => {
+                const neighbor = surface.sample(uv.add(direction.mul(distance))).level(levels[index]);
                 const height = neighbor.r.div(neighbor.a.max(.001));
-                const rise = height.sub(positionWorld.y).sub(.035 + distance * .18).max(0);
+                const rise = height.sub(receiver).sub(.025 + distance * .18).max(0);
                 const blocked = rise.pow2().div(rise.pow2().add(distance * distance));
                 const weight = 1 - (distance / reach) ** 1.6;
                 horizon.assign(horizon.max(blocked.mul(neighbor.a, weight)));
-            }
+            });
             occlusion.addAssign(horizon);
         }
         return occlusion.mul(1.35 / directions)
@@ -43,14 +42,15 @@ export class PerspectiveAO {
         this.scene = new Scene();
         this.origin = uniform(new Vector2());
         this.size = uniform(new Vector2());
-        this.texelsPerMeter = uniform(1);
+        this.heightOrigin = uniform(0);
+        this.levels = distances.map(() => uniform(0));
         this.heightMaterial = new MeshBasicNodeMaterial({ side: DoubleSide, toneMapped: false });
-        this.heightMaterial.fragmentNode = vec4(positionWorld.y, 0, 0, 1);
+        this.heightMaterial.fragmentNode = vec4(positionWorld.y.sub(this.heightOrigin), 0, 0, 1);
         this.scene.overrideMaterial = this.heightMaterial;
         this.material = new MeshStandardNodeMaterial({
             roughness: base.roughness, metalness: base.metalness, side: base.side
         });
-        this.material.aoNode = floorOcclusion(texture(this.capture.texture), this.origin, this.size, this.texelsPerMeter);
+        this.material.aoNode = floorOcclusion(texture(this.capture.texture), this.origin, this.size, this.heightOrigin, this.levels);
         this.base = base;
     }
 
@@ -69,9 +69,19 @@ export class PerspectiveAO {
         this.size.value.set(size.x + 2 * reach, size.z + 2 * reach);
         const { x: width, y: height } = this.size.value;
         this.origin.value.set(center.x - width / 2, center.z - height / 2);
-        // Texels have a fixed world size. Cap the longest dimension for large floors.
-        const density = Math.min(40, 2048 / Math.max(width, height));
-        this.texelsPerMeter.value = density;
+        // Store heights relative to the floor's bounds so small height differences retain
+        // their precision in the half-float texture, even on elevated floors.
+        this.heightOrigin.value = bounds.min.y;
+        const { backend } = renderer;
+        const gl = backend.gl;
+        const limit = gl ? Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
+            : backend.device.limits.maxTextureDimension2D;
+        const density = Math.min(64, Math.min(3072, limit) / Math.max(width, height));
+        // Filter wider patches at longer distances to fill gaps between taps without
+        // blurring the nearest contact shadow. These mip levels are constant per capture.
+        distances.forEach((distance, index) => {
+            this.levels[index].value = Math.max(0, Math.log2(density * (.06 + distance * .65)));
+        });
         this.capture.setSize(Math.ceil(width * density), Math.ceil(height * density));
         const { camera } = this;
         camera.left = -width / 2;

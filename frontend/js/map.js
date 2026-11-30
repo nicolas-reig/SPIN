@@ -17,6 +17,7 @@ import { boundsScale, boundsCorners, aimCamera, limitCameraHeight, frameBounds, 
 import { focusGeometry, nextBestView, birdFocusView } from './camera-focus.js';
 import { MapOverlays } from './map-overlays.js';
 import { MapExhibitLinks } from './map-exhibit-links.js';
+import { exhibitLinks } from './exhibit-link-targets.js';
 
 const perspectiveFocusPadding = .72;
 
@@ -98,6 +99,7 @@ export class MapView {
         if (params.has('no3d')) throw Error('mapUnavailable');
         const style = params.get('map2d');
         this.topStyle = ['shaded', 'height', 'thickness'].includes(style) ? style : 'thickness';
+        this.linkPage = location.href;
         this.linkMotion = matchMedia('(prefers-reduced-motion: reduce)');
         this.onLinkMotionChange = () => this.requestRender();
         this.linkMotion.addEventListener('change', this.onLinkMotionChange);
@@ -356,7 +358,7 @@ export class MapView {
         this.requestRender();
     }
     async setData(data, floorId, selected, editing = false, {
-        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits, links = []
+        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits
     } = {}) {
         this.cancelTransform();
         if (this.data?.assets !== data.assets) this.assetRevisions = new Map(data.assets.map(asset => [asset.id, asset.revision]));
@@ -366,7 +368,6 @@ export class MapView {
         this.selection = new Set(selection);
         this.hardwareSelection = hardwareSelection;
         this.editing = editing;
-        this.links = links;
         const floor = data.floors.find(f => f.id === floorId);
         if (!floor) {
             this.generation++;
@@ -512,9 +513,12 @@ export class MapView {
                 holder.traverse(mesh => { if (mesh.isMesh) mesh.material = material; });
             }
         }
-        if (!this.editing && this.links?.length) {
-            this.linkHighlights ??= new MapExhibitLinks(this.scene);
-            this.linkHighlights.set(this.links, this.objects);
+        if (!this.editing && this.linkPage && this.floor) {
+            const connections = exhibitLinks(this.data, this.selection, this.floor.id, this.linkPage);
+            if (connections.length) {
+                this.linkHighlights ??= new MapExhibitLinks(this.scene);
+                this.linkHighlights.set(connections, this.objects);
+            }
         }
         this.transform?.setSelection(this.transformEntries());
         this.requestRender();

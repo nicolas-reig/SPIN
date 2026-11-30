@@ -127,7 +127,7 @@ test('linked targets change material as the arc reaches them and restore their s
     data.exhibits[0].notes = [];
     await view.setData(data, 'floor', 'first');
     const links = view.linkHighlights;
-    assert.equal(links.beams.length, 2);
+    assert.equal(links.beams.length, 4);
     const [first, second] = links.beams;
     const target = meshes(view.objects.get('second'))[0];
     const base = view.materials.problem;
@@ -138,24 +138,31 @@ test('linked targets change material as the arc reaches them and restore their s
     assert.equal(target.material.color.getHex(), base.color.getHex());
     assert.equal(first.visible, false);
     assert.equal(second.visible, false);
-    links.render(560, color, false);
-    assert.equal(first.userData.trail.head.value, .875);
-    assert.equal(first.userData.trail.tail.value, .735);
+    links.render(330, color, false);
+    assert.equal(first.userData.trail.head.value, .25);
     assert.equal(first.userData.trail.cap.visible, true);
     assert.equal(second.visible, false);
     assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
-    links.render(875, color, false);
-    assert.equal(first.visible, true);
+    links.render(660, color, false);
+    assert.equal(first.userData.trail.head.value, .5);
+    assert.equal(first.userData.trail.tail.value, .36);
     assert.equal(second.visible, true);
-    assert.ok(first.userData.trail.cap.material.opacity < .1, 'the leading cap fades as it enters the target');
-    assert.equal(target.material.color.equals(base.color), false);
-    const arrivalColor = target.material.color.getHex();
-    links.render(1600, color, false);
-    assert.equal(target.material.color.getHex(), arrivalColor, 'the target uses the same rhythm as the pulse spacing');
-    assert.equal(links.render(1600, color, true), false);
+    assert.equal(second.userData.trail.head.value, 160 / 1320);
+    links.render(1300, color, false);
+    assert.equal(first.userData.trail.cap.material.opacity, 1);
+    assert.ok(first.userData.trail.cap.material.color.equals(color), 'the cap stays opaque and becomes blue before it arrives');
+    assert.ok(target.material.color.equals(base.color));
+
+    for (const [time, present] of [[1320, true], [1869, true], [1870, false], [2319, false], [2320, true], [2870, false]]) {
+        links.render(time, color, false);
+        assert.ok(target.material.color.equals(present ? color : base.color), `target color at ${time} ms`);
+    }
+    links.render(1510, color, false);
+    assert.equal(first.visible, false, 'the trail advances fully into the exhibit before the pulse repeats');
+    assert.equal(links.render(2870, color, true), false);
     assert.equal(first.geometry.drawRange.count, first.geometry.index.count);
     assert.equal(first.userData.trail.cap.visible, false);
-    assert.equal(second.visible, false);
+    assert.ok(links.beams.slice(1).every(beam => !beam.visible));
     await view.setData(data, 'floor', null);
     assert.equal(links.beams.length, 0);
     assert.equal(target.material, base);

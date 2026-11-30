@@ -83,7 +83,7 @@ Post, link, and structural drafts stay in the current browser tab's session and 
 
 Enter edit mode and open **Wall editor** from the three-dot menu. Select a floor and press **+** in the sidebar. Name the wall, then click the map to place its centerline. The editor opens in 2D and supports regular 3D navigation. Double-click a vertex to toggle Bézier handles and drag the vertex or its handles to refine the path. The wall joins the edit session as soon as it has two points. Press Escape to stop adding points, or click the first vertex to close the wall. Click empty space to start a new wall.
 
-Use the wall inspector to adjust thickness and height. Choose the closed-door tool and brush over the centerline to mark each opening. Set the brush radius in the inspector. Hold Shift while brushing to fill openings. Switch back to the wall tool to edit the path. Use the same menu to return to exhibit editing. Undo, Cancel, and signed Save cover both walls and exhibits.
+Use the wall inspector to adjust thickness and height. Choose the closed-door tool and brush over the centerline to mark each opening. Set the brush radius in the inspector. Hold Alt while brushing to fill openings. In 3D, the brush follows the line along the top of the wall. Switch back to the wall tool to edit the path. Use the same menu to return to exhibit editing. Undo, Cancel, and signed Save cover both walls and exhibits.
 
 ## How it works
 

@@ -187,7 +187,7 @@ export class WallEditor {
         this.cursor.style.setProperty('--brush-diameter', `${this.radius * 2}px`);
     }
 
-    brush(phase, point, pointer, inverted = this.inverted) {
+    brush(phase, pointer, inverted = this.inverted) {
         this.setInverted(inverted);
         if (phase === 'hover' || phase === 'leave') {
             this.updateCursor(phase === 'hover' ? pointer : null);
@@ -201,13 +201,11 @@ export class WallEditor {
         }
         if (phase === 'start') {
             if (this.tool !== 'door') return false;
-            const hit = this.pick(point, pointer, this.draft ? [this.draft] : this.walls(), this.radius);
+            const hit = this.pickBrush(pointer);
             if (!hit) return false;
             this.selected = hit.wall.id;
             this.drawing = null;
-            const map = this.map();
-            const samples = sampleWall(hit.wall.nodes, hit.wall.closed).map(sample => ({ ...sample, point: map.projectWallPoint(sample.point) }));
-            this.stroke = { samples, pointer, doors: hit.wall.doors };
+            this.stroke = { segments: hit.segments, total: hit.total, pointer, doors: hit.wall.doors };
             this.paint(pointer);
             this.render();
             this.previewStroke();
@@ -227,6 +225,21 @@ export class WallEditor {
         }
     }
 
+    pickBrush(pointer) {
+        const map = this.map();
+        let best = null;
+        for (const wall of this.draft ? [this.draft] : this.walls()) {
+            const samples = sampleWall(wall.nodes, wall.closed);
+            const segments = map.projectWallSegments(samples, wall.height);
+            const distance = segments.reduce((minimum, segment) =>
+                Math.min(minimum, nearestWallPoint(segment, pointer).separation), Infinity);
+            if (distance <= this.radius && (!best || distance < best.distance)) {
+                best = { wall, segments, distance, total: samples.at(-1).distance };
+            }
+        }
+        return best;
+    }
+
     previewStroke() {
         if (this.previewFrame) return;
         this.previewFrame = requestAnimationFrame(() => {
@@ -237,12 +250,12 @@ export class WallEditor {
 
     paint(pointer) {
         if (!pointer) return;
-        const { samples, pointer: previous } = this.stroke;
+        const { segments, total, pointer: previous } = this.stroke;
         const steps = Math.min(256, Math.max(1, Math.ceil(Math.hypot(pointer[0] - previous[0], pointer[1] - previous[1]) / (this.radius / 3))));
         const apply = this.inverted ? eraseDoorInterval : mergeDoorInterval;
         for (let step = 1; step <= steps; step++) {
             const at = pointer.map((value, axis) => previous[axis] + (value - previous[axis]) * step / steps);
-            for (const [from, to] of brushWallIntervals(samples, at, this.radius)) {
+            for (const segment of segments) for (const [from, to] of brushWallIntervals(segment, at, this.radius, total)) {
                 this.stroke.doors = apply(this.stroke.doors, from, to);
             }
         }
@@ -339,8 +352,13 @@ export class WallEditor {
             const [x, y] = project(point);
             return `<circle cx="${x}" cy="${y}" r="${className === 'wall-anchor' ? 5 : 4}" class="${className}" ${attrs}/>`;
         };
-        const content = spans.map(span =>
-            `<polyline class="wall-centerline ${span.base > 0 ? 'wall-opening' : ''}" points="${pointList(span.points)}"/>`).join('') +
+        const content = spans.map(span => {
+            const paths = this.tool === 'door'
+                ? map.projectWallSegments(span.points.map((point, distance) => ({ point, distance })), wall.height)
+                    .map(segment => segment.map(({ point }) => point.join(',')).join(' '))
+                : [pointList(span.points)];
+            return paths.map(points => `<polyline class="wall-centerline ${span.base > 0 ? 'wall-opening' : ''}" points="${points}"/>`).join('');
+        }).join('') +
             (this.tool === 'door' ? '' : wall.nodes.map((node, i) =>
                 ['in', 'out'].filter(key => node[key]).map(key =>
                     `<polyline class="wall-handle-line" points="${pointList([node.p, node[key]])}"/>${dot(node[key], 'wall-handle', `data-wall-point="${key}" data-index="${i}"`)}`).join('') +

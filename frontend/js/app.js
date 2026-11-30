@@ -766,9 +766,9 @@ async function initializeMap() {
             onWallPoint: (point, pointer) => {
                 if (wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid) wallEditor.point(point, pointer);
             },
-            onWallBrush: (phase, point, pointer, invert) =>
+            onWallBrush: (phase, pointer, invert) =>
                 wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid &&
-                wallEditor.brush(phase, point, pointer, invert),
+                wallEditor.brush(phase, pointer, invert),
             onMode: mode => { mapMode = mode; syncUrl(); mapControls?.update(); },
             onCamera: () => {
                 mapControls?.update();
@@ -2886,7 +2886,7 @@ document.addEventListener('click', async event => {
 });
 
 for (const type of ['keydown', 'keyup']) document.addEventListener(type, event => {
-    if (event.key === 'Shift' && wallActive()) wallEditor.setInverted(event.shiftKey);
+    if (event.key === 'Alt' && wallActive()) wallEditor.setInverted(event.altKey);
 });
 window.addEventListener('blur', () => wallEditor.setInverted(false));
 

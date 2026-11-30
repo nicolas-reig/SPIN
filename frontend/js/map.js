@@ -174,7 +174,7 @@ export class MapView {
                 else delete canvas.dataset.exhibitHover;
             });
         };
-        const brush = (phase, event) => this.onWallBrush(phase, this.wallPointAt(event), this.wallPointer(event), event.shiftKey);
+        const brush = (phase, event) => this.onWallBrush(phase, this.wallPointer(event), event.altKey);
         listen(canvas, 'pointerdown', event => {
             if (!this.wallEditing || event.button !== 0 || !event.isPrimary || !brush('start', event)) return;
             event.preventDefault();
@@ -183,7 +183,7 @@ export class MapView {
             canvas.setPointerCapture(event.pointerId);
         }, true);
         listen(canvas, 'pointermove', event => {
-            if (this.wallEditing) this.onWallBrush('hover', null, this.wallPointer(event), event.shiftKey);
+            if (this.wallEditing) this.onWallBrush('hover', this.wallPointer(event), event.altKey);
             if (this.wallPointerId !== event.pointerId) return;
             event.stopImmediatePropagation();
             brush('move', event);
@@ -285,6 +285,33 @@ export class MapView {
     projectWallPoint([x, z]) {
         const point = new THREE.Vector3(x, 0, z).project(this.camera);
         return [(point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2];
+    }
+    projectWallSegments(samples, height) {
+        const { camera } = this;
+        camera.updateMatrixWorld();
+        const top = camera.isPerspectiveCamera ? height : 0;
+        const near = camera.near * 1.0001;
+        const projected = samples.map(({ point: [x, z], distance }) => {
+            const vector = new THREE.Vector3(x, top, z).applyMatrix4(camera.matrixWorldInverse);
+            return { vector, distance, depth: -vector.z };
+        });
+        const result = [];
+        const clip = (a, b) => {
+            if (a.depth >= near) return a;
+            const t = (near - a.depth) / (b.depth - a.depth);
+            return { vector: a.vector.clone().lerp(b.vector, t), distance: THREE.MathUtils.lerp(a.distance, b.distance, t), depth: near };
+        };
+        const screen = ({ vector, depth, distance }) => {
+            const p = vector.clone().applyMatrix4(camera.projectionMatrix);
+            return { point: [(p.x + 1) * this.width / 2, (1 - p.y) * this.height / 2],
+                distance, depth: camera.isPerspectiveCamera ? depth : 1 };
+        };
+        for (let i = 1; i < projected.length; i++) {
+            const a = projected[i - 1], b = projected[i];
+            if (a.depth < near && b.depth < near) continue;
+            result.push([screen(clip(a, b)), screen(clip(b, a))]);
+        }
+        return result;
     }
     setWalls(walls) {
         if (this.wallRoot !== this.root) {

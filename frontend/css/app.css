@@ -3667,11 +3667,6 @@ body.wall-editing {
     color: #252d35;
     text-shadow: 0 0 3px white;
 }
-.wall-properties #wall-name {
-    background: var(--edit-accent);
-    color: white;
-    border-color: transparent;
-}
 
 
 .wall-overlay {
@@ -3716,8 +3711,8 @@ body.wall-editing {
     overflow-wrap: anywhere;
 }
 .wall-list-item[aria-pressed=true] {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--edit-accent);
+    color: white;
 }
 @media (min-width: 861px) {
     .wall-properties .wall-select-field { display: none; }
@@ -3727,6 +3722,7 @@ body.wall-editing {
     align-content: start;
     gap: 12px;
 }
+.wall-properties #door-radius { accent-color: var(--edit-accent); }
 .wall-properties .field {
     min-width: 0;
 }

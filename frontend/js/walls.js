@@ -49,8 +49,10 @@ export function nearestWallPoint(samples, point) {
         const from = samples[i - 1], to = samples[i];
         const delta = to.point.map((value, axis) => value - from.point[axis]);
         const size = to.distance - from.distance;
+        const squared = delta[0] ** 2 + delta[1] ** 2;
+        if (!squared) continue;
         const t = Math.max(0, Math.min(1, delta.reduce((dot, value, axis) =>
-            dot + value * (point[axis] - from.point[axis]), 0) / (size * size)));
+            dot + value * (point[axis] - from.point[axis]), 0) / squared));
         const projected = interpolate(from.point, to.point, t);
         const separation = length(point, projected);
         if (separation < best.separation) best = { separation, distance: from.distance + size * t, point: projected };
@@ -104,8 +106,7 @@ export function mergeDoorInterval(doors, start, end) {
     return result.length <= 50 ? result : doors;
 }
 
-export function brushWallIntervals(samples, pointer, radius) {
-    const total = samples.at(-1)?.distance;
+export function brushWallIntervals(samples, pointer, radius, total = samples.at(-1)?.distance) {
     if (!total) return [];
     const intervals = [];
     for (let i = 1; i < samples.length; i++) {
@@ -122,7 +123,11 @@ export function brushWallIntervals(samples, pointer, radius) {
         const end = Math.min(1, (-b + root) / a);
         if (start < end) {
             const span = to.distance - from.distance;
-            intervals.push([(from.distance + start * span) / total, (from.distance + end * span) / total]);
+            // Screen-space interpolation is nonlinear in perspective. Convert the
+            // circle crossings back to their actual position along the path.
+            const depthFrom = from.depth ?? 1, depthTo = to.depth ?? 1;
+            const world = t => t * depthFrom / ((1 - t) * depthTo + t * depthFrom);
+            intervals.push([(from.distance + world(start) * span) / total, (from.distance + world(end) * span) / total]);
         }
     }
     return intervals;

@@ -55,3 +55,13 @@ test('closing a path samples the final segment and Shift can split an opening', 
     assert.deepEqual(eraseDoorInterval([[.1, .5], [.6, .8]], .2, .4), [[.1, .2], [.4, .5], [.6, .8]]);
     assert.deepEqual(eraseDoorInterval([[.1, .5]], .05, .6), []);
 });
+
+test('a perspective brush converts screen crossings back into wall distances', () => {
+    const segment = [
+        { point: [0, 0], distance: 0, depth: 2 },
+        { point: [100, 0], distance: 10, depth: 6 }
+    ];
+    const [[start, end]] = brushWallIntervals(segment, [50, 0], 10);
+    assert.ok(Math.abs(start - 2 / 11) < 1e-10);
+    assert.ok(Math.abs(end - 1 / 3) < 1e-10);
+});

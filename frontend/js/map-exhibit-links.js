@@ -12,11 +12,12 @@ const blinkPeriod = 1000;
 const blinkOn = 550;
 const fadeIn = 65;
 const fadeOut = 90;
-const speed = 10; // World units per second.
-const trailLength = 1.1;
+const speed = 15; // Average travel speed in world units per second.
+const trailLength = 1.65;
 const tipWidth = .09;
 const whiteTipNear = .3;
-const whiteTipFar = 1.05;
+const whiteTipFar = 1.4;
+const tipEase = 4;
 const white = new Color('#fff');
 
 function endpoint(object, inside) {
@@ -46,7 +47,7 @@ function createBeam(geometry, capGeometry, { length, travel, cycle, delay, prima
     const behindTip = head.sub(progress).mul(length);
     const remaining = progress.oneMinus().mul(length);
     const tipColor = smoothstep(0, tipWidth, behindTip).oneMinus()
-        .mul(smoothstep(whiteTipNear, whiteTipFar, remaining), still.oneMinus());
+        .mul(remaining.sub(whiteTipNear).div(whiteTipFar - whiteTipNear).saturate().pow(tipEase), still.oneMinus());
     const overlay = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
     const material = new MeshBasicNodeMaterial(overlay);
     material.colorNode = mix(blue, color('#fff'), tipColor.mul(.9));
@@ -129,7 +130,10 @@ export class MapExhibitLinks {
         for (const beam of this.beams) {
             const { head, tail, still, blue, cap, centers, delay, length, travel, cycle, primary } = beam.userData.trail;
             const age = (elapsed - delay) % cycle;
-            head.value = reducedMotion ? Number(primary) : Math.max(0, age / travel);
+            const time = Math.max(0, age / travel);
+            // Keep a little forward motion near arrival and clear the remaining trail after it.
+            const progress = time < 1 ? .2 * time + .8 * (1 - (1 - time) ** 3) : time;
+            head.value = reducedMotion ? Number(primary) : progress;
             tail.value = reducedMotion ? 0 : MathUtils.clamp(head.value - trailLength / length, 0, 1);
             const front = Math.min(1, head.value);
             const start = Math.floor(tail.value * segments);
@@ -145,7 +149,7 @@ export class MapExhibitLinks {
                 const segment = Math.floor(at);
                 cap.position.copy(centers[segment]).lerp(centers[segment + 1], at - segment);
                 const remaining = (1 - head.value) * length;
-                cap.material.color.copy(color).lerp(white, .9 * MathUtils.smoothstep(remaining, whiteTipNear, whiteTipFar));
+                cap.material.color.copy(color).lerp(white, .9 * MathUtils.clamp((remaining - whiteTipNear) / (whiteTipFar - whiteTipNear), 0, 1) ** tipEase);
             }
         }
         for (const { base, material, arrival } of this.targets.values()) {

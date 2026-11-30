@@ -137,15 +137,15 @@ test('linked targets change material as the arc reaches them and restore their s
     assert.equal(target.material.color.getHex(), base.color.getHex());
     assert.equal(first.visible, false);
     const { travel, length } = first.userData.trail;
-    assert.equal(1000 * length / travel, 10);
+    assert.ok(Math.abs(1000 * length / travel - 15) < 1e-9);
     links.render(travel / 4, color, false);
-    assert.equal(first.userData.trail.head.value, .25);
+    assert.ok(Math.abs(first.userData.trail.head.value - .5125) < 1e-9);
     assert.equal(first.userData.trail.cap.visible, true);
     assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
     links.render(travel / 2, color, false);
-    assert.equal(first.userData.trail.head.value, .5);
-    assert.equal(first.userData.trail.tail.value, .5 - 1.1 / length);
-    links.render(travel - 20, color, false);
+    assert.equal(first.userData.trail.head.value, .8);
+    assert.equal(first.userData.trail.tail.value, .8 - 1.65 / length);
+    links.render(travel - 10, color, false);
     assert.equal(first.userData.trail.cap.material.opacity, 1);
     assert.ok(first.userData.trail.cap.material.color.equals(color), 'the cap stays opaque and becomes blue before it arrives');
     assert.ok(target.material.color.equals(base.color));
@@ -181,14 +181,14 @@ test('linked targets change material as the arc reaches them and restore their s
     view.destroy();
 });
 
-test('longer exhibit links keep the same world speed and show more overlapping beams', async () => {
+test('longer exhibit links keep the same average speed and show more overlapping beams', async () => {
     const { view } = makeView();
     const data = dataset();
     view.linkPage = 'https://spin.example/';
     data.exhibits[0].links = [{ url: 'https://spin.example/?exhibit=second' }];
     data.exhibits[0].notes = [];
     data.exhibits.push({
-        ...structuredClone(data.exhibits[0]), id: 'farther', transform: transform([-19, 1, -5])
+        ...structuredClone(data.exhibits[0]), id: 'farther', transform: transform([-30, 1, -5])
     });
     await view.setData(data, 'floor', 'first', false, { selection: ['first', 'farther'] });
     const links = view.linkHighlights;
@@ -202,9 +202,9 @@ test('longer exhibit links keep the same world speed and show more overlapping b
     const color = view.materials.selection.color;
     links.render(0, color, false);
     links.render(short.delay + 250, color, false);
-    assert.ok(Math.abs(short.head.value * short.length - 2.5) < 1e-9);
+    assert.ok(short.head.value * short.length > 3.75);
     links.render(250, color, false);
-    assert.ok(Math.abs(long.head.value * long.length - 2.5) < 1e-9);
+    assert.ok(long.head.value * long.length > 3.75);
     links.render(long.travel - 1, color, false);
     const following = beams.filter(beam => beam.travel === long.travel && beam.head.value > 0 && beam.head.value < 1);
     assert.ok(following.length > count(short.travel));

@@ -13,10 +13,10 @@ const blinkOn = 412.5;
 const fadeIn = 75;
 const fadeOut = 97.5;
 const speed = 15; // Average travel speed in world units per second.
-const trailLength = 4.95;
+const trailLength = 3.7125;
 const fullColorStop = .11;
 const fadePower = Math.log(.5) / Math.log(.6); // Half opacity 60% into the fade.
-const easeStrength = .6;
+const easeStrength = .5;
 const tipFadeStart = .8;
 
 function endpoint(object, inside) {

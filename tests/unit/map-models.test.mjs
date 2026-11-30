@@ -139,7 +139,7 @@ test('linked targets change material as the arc reaches them and restore their s
     const { travel, length } = first.userData.trail;
     assert.ok(Math.abs(1000 * length / travel - 15) < 1e-9);
     links.render(travel / 4, color, false);
-    assert.ok(Math.abs(first.userData.trail.head.value - .446875) < 1e-9);
+    assert.ok(Math.abs(first.userData.trail.head.value - .4140625) < 1e-9);
     const { cap, leading, selection } = first.userData.trail;
     assert.equal(cap.visible, true);
     const earlyColor = leading.value.clone();
@@ -150,8 +150,8 @@ test('linked targets change material as the arc reaches them and restore their s
     assert.ok(cap.material.color.equals(earlyColor), 'the rounded end uses the leading gradient color');
     assert.ok(first.geometry.drawRange.count < first.geometry.index.count);
     links.render(travel / 2, color, false);
-    assert.ok(Math.abs(first.userData.trail.head.value - .725) < 1e-9);
-    assert.ok(Math.abs(first.userData.trail.tail.value - Math.max(0, .725 - 4.95 / length)) < 1e-9);
+    assert.ok(Math.abs(first.userData.trail.head.value - .6875) < 1e-9);
+    assert.ok(Math.abs(first.userData.trail.tail.value - Math.max(0, .6875 - 3.7125 / length)) < 1e-9);
     links.render(travel * .79, color, false);
     assert.ok(leading.value.equals(pale), 'the leading color stays pale through most of the trip');
     links.render(travel * .9, color, false);

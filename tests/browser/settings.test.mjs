@@ -45,14 +45,6 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     const circleSwitch = page.getByRole('switch', { name: 'Top Circle' });
     const labelSwitch = page.getByRole('switch', { name: 'Group labels' });
     await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
-    const tag = page.locator('.map-hardware-tag');
-    await tag.waitFor();
-    assert.deepEqual(await tag.allTextContents(), ['Control display Ω']);
-    await page.locator('.app-menu summary').click();
-    await page.locator('[data-action=enterEdit]:visible').click();
-    await tag.waitFor({ state: 'hidden' });
-    await page.locator('[data-action=cancelEdit]').click();
-    await tag.waitFor();
     await openSettings();
     assert.equal(await page.locator('.palette-option').count(), 5);
     assert.equal(await circleSwitch.getAttribute('aria-checked'), 'false');
@@ -70,6 +62,12 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     assert.ok(width >= 44 && height >= 44);
     await page.mouse.click(x + width / 2, y + height / 2);
     assert.equal(await page.locator('[data-select=' + JSON.stringify(groupedName(first)) + ']').getAttribute('aria-pressed'), 'true');
+    const subtitle = page.locator('#inspector .inspector-header .hardware-subtitle');
+    assert.equal(await subtitle.textContent(), 'Control display Ω');
+    assert.equal(await page.locator('.map-hardware-tag').count(), 0);
+    await page.locator('[data-select=' + JSON.stringify(groupedName(second)) + ']').click();
+    assert.equal(await subtitle.count(), 0);
+
     await page.locator('[data-camera-command=perspective]').click();
     await circle.waitFor({ state: 'hidden' });
     await label.waitFor({ state: 'attached' });

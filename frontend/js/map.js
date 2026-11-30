@@ -281,16 +281,11 @@ export class MapView {
                 const offset = this.camera.position.clone().sub(this.controls.target);
                 this.renderer.domElement.dataset.cameraOffset = coordinateVector(offset.toArray()).join(',');
                 this.onCamera(this.navigationState());
-                const hardwareTags = !this.editing && this.data?.exhibits.some(record =>
-                    this.objects.has(record.id) && record.models.some(instance => instance.name));
-                if (hardwareTags && !this.overlays) {
-                    this.overlays = new MapOverlays(this.container, (id, extend) => this.onSelect(id, 0, extend, false));
-                }
                 if (this.overlays) this.overlays.render({
                     camera: this.camera, width: this.width, height: this.height, viewport: this.cameraViewport,
                     exhibits: this.data?.exhibits || [], objects: this.objects, selection: this.selection,
                     circles: Boolean(this.overlayPreferences.topCircle && this.mode === 'top' && !this.editing),
-                    labels: this.overlayPreferences.groupLabels, hardwareTags
+                    labels: this.overlayPreferences.groupLabels
                 });
                 const building = this.root.children.find(object => object.userData.floor);
                 if (this.mode === 'top' && building && this.topStyle !== 'shaded' && !this.topViewFailed && TopView.supported(this.renderer)) {

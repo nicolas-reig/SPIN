@@ -899,6 +899,7 @@ function renderInspectorContent() {
         return;
     }
     const batch = isContentBatch();
+    const hardwareNames = e.models.map(instance => instance.name).filter(Boolean);
     $('#inspector').innerHTML = `
         ${batch ? selectionHeader(selectedExhibits(), selectionCount('exhibitsSelected'), iconButton('clearSelection', 'clearContentSelection', 'x')) : `<div class="inspector-header">
             <div class="inspector-tools">
@@ -910,6 +911,7 @@ function renderInspectorContent() {
                     </div>
                 </div>
             </div>
+            ${hardwareNames.length ? `<p class="hardware-subtitle">${hardwareNames.map(esc).join(' · ')}</p>` : ''}
         </div>`}
         <div class="tabs" role="tablist" aria-label="${esc(t('detail'))}">
             ${['notes', 'documentation'].map(key => `<button role="tab" id="tab-${key}" aria-controls="inspector-content" aria-selected="${tab === key}" tabindex="${tab === key ? 0 : -1}" data-tab="${key}">${esc(t(key))}</button>`).join('')}

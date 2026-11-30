@@ -18,7 +18,7 @@ export class MapOverlays {
 
     invalidate() { this.dirty = true; }
 
-    updateAnchors(exhibits, objects, circles, labels, hardwareTags) {
+    updateAnchors(exhibits, objects, circles, labels) {
         const centers = new Map();
         const placed = [];
         for (const record of exhibits) {
@@ -51,20 +51,6 @@ export class MapOverlays {
             });
             if (label.textContent !== group.name) label.textContent = group.name;
         }
-        if (hardwareTags) for (const record of placed) {
-            const object = objects.get(record.id);
-            record.models.forEach((instance, index) => {
-                const holder = object.children[index];
-                if (!instance.name || !holder?.userData.placementCenter) return;
-                const center = holder.localToWorld(new Vector3().fromArray(holder.userData.placementCenter));
-                const tag = add(`hardware:${record.id}:${index}`, center, () => {
-                    const element = document.createElement('span');
-                    element.className = 'map-hardware-tag';
-                    return element;
-                });
-                tag.textContent = instance.name;
-            });
-        }
         if (circles) for (const record of placed) {
             const button = add(`circle:${record.id}`, centers.get(record.id), () => {
                 const control = document.createElement('button');
@@ -82,15 +68,14 @@ export class MapOverlays {
         this.items = next;
         this.circles = circles;
         this.labels = labels;
-        this.hardwareTags = hardwareTags;
         this.dirty = false;
     }
 
-    render({ camera, width, height, viewport, exhibits, objects, selection, circles, labels, hardwareTags }) {
+    render({ camera, width, height, viewport, exhibits, objects, selection, circles, labels }) {
         this.hitTargets.length = 0;
-        this.layer.hidden = !circles && !labels && !hardwareTags;
+        this.layer.hidden = !circles && !labels;
         if (this.layer.hidden || !width || !height) return;
-        if (this.dirty || circles !== this.circles || labels !== this.labels || hardwareTags !== this.hardwareTags) this.updateAnchors(exhibits, objects, circles, labels, hardwareTags);
+        if (this.dirty || circles !== this.circles || labels !== this.labels) this.updateAnchors(exhibits, objects, circles, labels);
         if (!this.items.size) return;
 
         camera.updateMatrixWorld();

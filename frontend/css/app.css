@@ -140,6 +140,10 @@ a {
     outline-offset: 3px;
 }
 
+:root[data-pointer-input] :focus-visible {
+    outline-color: transparent;
+}
+
 input,
 textarea,
 select {
@@ -1028,6 +1032,13 @@ button.map-top-circle {
     flex-shrink: 0;
 }
 
+.hardware-subtitle {
+    margin: -3px 0 0;
+    color: var(--muted);
+    font-size: .8125rem;
+    overflow-wrap: anywhere;
+}
+
 .inspector-tools {
     display: flex;
     align-items: center;
@@ -1295,7 +1306,7 @@ button.map-top-circle {
     overflow: hidden;
 }
 
-.photo-button:has(+ .file-input:focus-visible) {
+:root:not([data-pointer-input]) .photo-button:has(+ .file-input:focus-visible) {
     outline: 3px solid var(--focus);
 }
 
@@ -2736,7 +2747,7 @@ button.edit-session-label {
     margin-bottom: 10px;
 }
 
-#edit-signature:focus-visible {
+:root:not([data-pointer-input]) #edit-signature:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
@@ -2936,6 +2947,10 @@ body.editing .exhibit-entry.active .icon-button.danger {
     font-weight: 500;
 }
 
+.instance-header > .item-actions { margin-left: auto; }
+.instance-name { flex: 0 1 auto; overflow-wrap: anywhere; }
+.instance-rename { flex: none; }
+
 .instance-name small {
     color: var(--muted);
 }
@@ -3086,7 +3101,7 @@ body.editing .exhibit-entry.active .icon-button.danger {
     border-radius: 4px;
     min-width: 0;
 }
-.axis-value:has(input:focus-visible)::after {
+:root:not([data-pointer-input]) .axis-value:has(input:focus-visible)::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -3399,7 +3414,7 @@ body.editing .exhibit-entry.active .icon-button.danger {
     outline: none;
 }
 
-.compass-face:focus-visible .compass-rose {
+:root:not([data-pointer-input]) .compass-face:focus-visible .compass-rose {
     border-color: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent);
 }

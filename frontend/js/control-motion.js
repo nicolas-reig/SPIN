@@ -154,5 +154,14 @@ let installed = false;
 export function installControlMotion() {
     if (installed) return;
     installed = true;
+    const root = document.documentElement;
+    document.addEventListener('pointerdown', () => root.setAttribute('data-pointer-input', ''), true);
+    document.addEventListener('keydown', event => {
+        const editingText = event.target instanceof Element &&
+            event.target.closest('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, [contenteditable=true]');
+        if (event.key === 'Tab' || (!editingText && ['Enter', ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key))) {
+            root.removeAttribute('data-pointer-input');
+        }
+    }, true);
     new ControlMotion();
 }

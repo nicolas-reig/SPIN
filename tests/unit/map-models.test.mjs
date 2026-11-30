@@ -155,11 +155,11 @@ test('linked targets change material as the arc reaches them and restore their s
         links.render(arrival, color, false);
         assert.equal(links.beams.filter(beam => Math.abs(beam.userData.trail.head.value - 1) < 1e-9).length, 1);
         assert.ok(target.material.color.equals(base.color), 'the fade starts at arrival');
-        for (const time of [arrival + 32, arrival + 505]) {
+        for (const time of [arrival + 85, arrival + 440]) {
             links.render(time, color, false);
             assert.ok(!target.material.color.equals(color) && !target.material.color.equals(base.color), 'the transition blends the colors');
         }
-        for (const time of [arrival + 66, arrival + 459]) {
+        for (const time of [arrival + 101, arrival + 419]) {
             links.render(time, color, false);
             assert.ok(target.material.color.equals(color));
         }

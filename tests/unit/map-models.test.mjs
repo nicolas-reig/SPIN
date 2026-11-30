@@ -127,7 +127,7 @@ test('linked targets change material as the arc reaches them and restore their s
     data.exhibits[0].notes = [];
     await view.setData(data, 'floor', 'first');
     const links = view.linkHighlights;
-    assert.equal(links.beams.length, 4);
+    assert.equal(links.beams.length, 2);
     const [first, second] = links.beams;
     const target = meshes(view.objects.get('second'))[0];
     const base = view.materials.problem;
@@ -146,16 +146,24 @@ test('linked targets change material as the arc reaches them and restore their s
     links.render(660, color, false);
     assert.equal(first.userData.trail.head.value, .5);
     assert.equal(first.userData.trail.tail.value, .36);
-    assert.equal(second.visible, true);
-    assert.equal(second.userData.trail.head.value, 160 / 1320);
+    assert.equal(second.visible, false);
     links.render(1300, color, false);
+    assert.equal(second.visible, true);
+    assert.equal(second.userData.trail.head.value, 300 / 1320);
     assert.equal(first.userData.trail.cap.material.opacity, 1);
     assert.ok(first.userData.trail.cap.material.color.equals(color), 'the cap stays opaque and becomes blue before it arrives');
     assert.ok(target.material.color.equals(base.color));
 
-    for (const [time, present] of [[1320, true], [1869, true], [1870, false], [2319, false], [2320, true], [2870, false]]) {
+    for (const [time, present] of [[1319, false], [1320, true], [1869, true], [1870, false], [2319, false], [2320, true], [2869, true], [2870, false]]) {
         links.render(time, color, false);
         assert.ok(target.material.color.equals(present ? color : base.color), `target color at ${time} ms`);
+        if (time === 1320 || time === 2320) {
+            const arrivals = links.beams.filter(beam => beam.userData.trail.head.value === 1);
+            assert.equal(arrivals.length, 1, 'each on phase starts with one beam arrival');
+        }
+        if (time === 1870 || time === 2870) {
+            assert.ok(links.beams.every(beam => beam.userData.trail.head.value !== 1), 'no beam arrives at the off transition');
+        }
     }
     links.render(1510, color, false);
     assert.equal(first.visible, false, 'the trail advances fully into the exhibit before the pulse repeats');

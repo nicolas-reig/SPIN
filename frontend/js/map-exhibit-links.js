@@ -10,11 +10,10 @@ const sides = 6;
 const indicesPerSegment = sides * 6;
 const blinkPeriod = 1000;
 const blinkOn = 550;
-const spacing = blinkPeriod / 2;
 const travel = 1320;
 const trailLength = .14;
-const pulseCount = Math.ceil(travel * (1 + trailLength) / spacing);
-const cycle = pulseCount * spacing;
+const pulseCount = Math.ceil(travel * (1 + trailLength) / blinkPeriod);
+const cycle = pulseCount * blinkPeriod;
 const tipWidth = .014;
 const tipBlueStart = .80;
 const tipBlueEnd = .94;
@@ -101,7 +100,7 @@ export class MapExhibitLinks {
             const geometry = arc(sources.get(from), destinations.get(to));
             if (!geometry) continue;
             for (let i = 0; i < pulseCount; i++) {
-                const beam = createBeam(i === 0 ? geometry : geometry.clone(), this.capGeometry, i * spacing);
+                const beam = createBeam(i === 0 ? geometry : geometry.clone(), this.capGeometry, i * blinkPeriod);
                 this.group.add(beam);
                 this.beams.push(beam);
             }
@@ -134,6 +133,7 @@ export class MapExhibitLinks {
                 cap.material.color.copy(color).lerp(white, .9 * (1 - MathUtils.smoothstep(head.value, tipBlueStart, tipBlueEnd)));
             }
         }
+        // Each beam arrives at the start of a fresh highlight window.
         const sinceArrival = elapsed - travel;
         const lit = reducedMotion || (sinceArrival >= 0 && sinceArrival % blinkPeriod < blinkOn);
         for (const { base, material } of this.targets.values()) {

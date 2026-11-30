@@ -13,6 +13,7 @@ import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cameraMode, cameraOffset, navigationGesture, orbitState, orbitOffset, viewKey } from './camera.js';
 import { colorMode, colorScheme, onColorModeChange } from './colors.js';
 import { TopView } from './top-view.js';
+import { RadianceLighting } from './radiance-lighting.js';
 import { dispose, disposeMaterials, replaceMaterials } from './model-resources.js';
 import { boundsScale, boundsCorners, aimCamera, limitCameraHeight, frameBounds, controlLimits, clippingPlanes, clearViewport } from './camera-framing.js';
 import { focusGeometry, nextBestView, birdFocusView } from './camera-focus.js';
@@ -423,7 +424,21 @@ export class MapView {
                         console.warn('Could not render the 2D style; using the shaded map.', error);
                     }
                 }
-                this.renderer.domElement.dataset.map2d = 'shaded';
+                const display = this.renderer.domElement.dataset;
+                display.map2d = 'shaded';
+                if (this.mode === 'perspective' && this.floor && !this.editing && this.overlayPreferences.radianceLighting) {
+                    this.radiance ??= new RadianceLighting(() => this.requestRender());
+                    try {
+                        if (this.radiance.render(this.renderer, this.scene, this.camera, this.root, this.radianceLayout)) {
+                            display.map3d = 'radiance';
+                            return;
+                        }
+                    } catch (error) {
+                        this.radiance.dispose();
+                        console.warn('Could not render 3D radiance lighting.', error);
+                    }
+                }
+                if (this.mode === 'perspective') display.map3d = 'shaded';
                 await this.renderer.renderAsync(this.scene, this.camera);
             } catch (e) {
                 this.onState('mapUnavailable');
@@ -457,6 +472,8 @@ export class MapView {
         }
     }
     clearScene() {
+        this.radiance?.dispose();
+        this.radiance = null;
         this.transform?.setSelection([]);
         this.topView?.clear();
         this.scene.remove(this.root);
@@ -492,6 +509,9 @@ export class MapView {
         const exhibits = data.exhibits.filter(e => e.floorId === floorId);
         const { walls: storedWalls, wallsRevision, wallsInvalid, ...floorGeometry } = floor;
         const floorWalls = walls ?? storedWalls ?? [];
+        const radianceLayout = this.overlayPreferences.radianceLighting && JSON.stringify([
+            floorWalls, exhibits.map(exhibit => [exhibit.id, exhibit.transform, exhibit.models.map(model => model.transform)])
+        ]);
         const key = JSON.stringify([floorGeometry, data.assets, exhibits.map(e => [e.id, e.models.map(instance => instance.model)])]);
         if (key === this.installedKey) {
             // An undo may return to the installed layout while another layout is
@@ -505,6 +525,7 @@ export class MapView {
                 applyTransform(object, exhibit.transform);
                 exhibit.models.forEach((instance, index) => applyTransform(object.children[index], instance.transform));
             }
+            this.radianceLayout = radianceLayout;
             this.setWalls(floorWalls);
             this.boundsDirty = true;
             this.highlight(selected);
@@ -578,6 +599,7 @@ export class MapView {
             dispose(this.root, this.sharedMaterials);
             this.root = next;
             this.scene.add(next);
+            this.radianceLayout = radianceLayout;
             this.setWalls(floorWalls);
             this.boundsDirty = true;
             this.updateCameraLimits();
@@ -1046,6 +1068,7 @@ export class MapView {
         const target = this.controls.target.clone();
         const distance = this.camera.position.distanceTo(target);
         this.mode = mode;
+        delete this.renderer.domElement.dataset.map3d;
         const old = this.camera;
         this.camera = mode === 'perspective' ? new THREE.PerspectiveCamera(38, 1, .05, 2000) : new THREE.OrthographicCamera(-20, 20, 20, -20, .05, 2000);
         const halfFov = Math.tan(THREE.MathUtils.degToRad(19));
@@ -1128,6 +1151,7 @@ export class MapView {
         dispose(this.scene, this.sharedMaterials);
         disposeMaterials(this.sharedMaterials);
         this.topView?.dispose();
+        this.radiance?.dispose();
         this.overlays?.destroy();
         this.renderer?.dispose();
         this.renderer?.domElement.remove();

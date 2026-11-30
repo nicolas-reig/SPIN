@@ -74,6 +74,7 @@ function render() {
                 <div class="settings-switches">
                     ${mapSwitch('topCircle', 'topCircle', 'topCircleHint')}
                     ${mapSwitch('groupLabels', 'groupLabels', 'groupLabelsHint')}
+                    ${mapSwitch('radianceLighting', 'radianceLighting', 'radianceLightingHint')}
                 </div>
                 <p id="map-save-state" role="status" ${mapSaved ? 'hidden' : ''} class="error">${esc(t('mapPreferencesNotSaved'))}</p>
             </section>

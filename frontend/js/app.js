@@ -137,9 +137,9 @@ const walls = () => edit?.value.wallEdits?.[floorId]?.walls || floor()?.walls ||
 const wallEditor = new WallEditor({
     map: () => map,
     walls,
-    preview: (id, doors) => {
+    preview: wallPreview => {
         if (!map || map.floor?.id !== floorId) return;
-        map.setWalls(id ? walls().map(wall => wall.id === id ? { ...wall, doors } : wall) : walls());
+        map.setWalls(walls().map(wall => wall.id === wallPreview?.id ? wallPreview : wall));
     },
     persist: () => { persistEdit(); updateMap(); },
     commit: (items, rebuild = true) => {
@@ -2922,7 +2922,7 @@ document.addEventListener('keydown', async event => {
     if (event.key === 'Escape') {
         if (map?.cancelTransform()) { event.preventDefault(); return; }
         if (editSave?.signing) { event.preventDefault(); cancelEditSignature(); return; }
-        if (wallActive() && wallEditor.stroke && !typing) { event.preventDefault(); wallEditor.brush('cancel'); return; }
+        if (wallActive() && !typing && wallEditor.cancelGesture()) { event.preventDefault(); return; }
         if (wallActive() && (wallEditor.draft || wallEditor.drawing) && !typing) { event.preventDefault(); wallEditor.command('cancel'); return; }
         if (creationOpen) { event.preventDefault(); cancelCreation(); return; }
         if (editConflict?.open) { event.preventDefault(); actions.cancelConflict(); return; }

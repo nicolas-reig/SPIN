@@ -29,6 +29,7 @@ export class WallEditor {
 
     select(id) {
         if (this.draft) return;
+        this.cancelGesture();
         this.selected = id || null;
         this.drawing = null;
         this.stroke = null;
@@ -42,7 +43,7 @@ export class WallEditor {
 
     setTool(tool) {
         if (!['door', 'wall'].includes(tool)) return;
-        if (this.stroke) this.brush('cancel');
+        this.cancelGesture();
         this.drawing = null;
         this.tool = tool;
         this.render();
@@ -194,9 +195,7 @@ export class WallEditor {
             return;
         }
         if (phase === 'cancel') {
-            this.stroke = null;
-            this.preview();
-            this.draw();
+            this.cancelGesture();
             return;
         }
         if (phase === 'start') {
@@ -208,7 +207,7 @@ export class WallEditor {
             this.stroke = { segments: hit.segments, total: hit.total, pointer, doors: hit.wall.doors };
             this.paint(pointer);
             this.render();
-            this.previewStroke();
+            this.queuePreview();
             return true;
         }
         if (!this.stroke) return;
@@ -220,7 +219,7 @@ export class WallEditor {
             this.preview();
             this.draw();
         } else {
-            this.previewStroke();
+            this.queuePreview();
             this.draw();
         }
     }
@@ -230,7 +229,7 @@ export class WallEditor {
         let best = null;
         for (const wall of this.draft ? [this.draft] : this.walls()) {
             const samples = sampleWall(wall.nodes, wall.closed);
-            const segments = map.projectWallSegments(samples, wall.height);
+            const segments = map.projectWallSegments(samples);
             const distance = segments.reduce((minimum, segment) =>
                 Math.min(minimum, nearestWallPoint(segment, pointer).separation), Infinity);
             if (distance <= this.radius && (!best || distance < best.distance)) {
@@ -240,12 +239,28 @@ export class WallEditor {
         return best;
     }
 
-    previewStroke() {
+    previewWall() {
+        const wall = structuredClone(this.wall());
+        if (wall && this.drag?.point) this.movePoint(wall, this.drag);
+        if (wall && this.stroke) wall.doors = this.stroke.doors;
+        return wall;
+    }
+
+    queuePreview() {
         if (this.previewFrame) return;
         this.previewFrame = requestAnimationFrame(() => {
             this.previewFrame = 0;
-            if (this.stroke) this.preview(this.selected, this.stroke.doors);
+            if (this.stroke || this.drag?.point) this.preview(this.previewWall());
         });
+    }
+
+    cancelGesture() {
+        if (!this.stroke && !this.drag) return false;
+        this.stroke = null;
+        this.drag = null;
+        this.preview();
+        this.draw();
+        return true;
     }
 
     paint(pointer) {
@@ -264,6 +279,8 @@ export class WallEditor {
 
     overlayOn(host, enabled) {
         if (!enabled) {
+            this.drag = null;
+            this.stroke = null;
             this.overlay?.remove();
             this.cursor?.remove();
             this.cursor = null;
@@ -303,8 +320,11 @@ export class WallEditor {
         overlay.addEventListener('pointermove', event => {
             if (this.drag?.id !== event.pointerId) return;
             if (!this.drag.point && Math.hypot(event.clientX - this.drag.start[0], event.clientY - this.drag.start[1]) < 3) return;
+            const point = this.map()?.wallPointAt(event);
+            if (!point) return;
             if (!this.drag.point) overlay.setPointerCapture(event.pointerId);
-            this.drag.point = this.map()?.wallPointAt(event);
+            this.drag.point = point;
+            this.queuePreview();
             this.draw();
         });
         overlay.addEventListener('pointerup', event => {
@@ -312,10 +332,16 @@ export class WallEditor {
             const drag = this.drag;
             this.drag = null;
             if (!drag.point) return;
-            const point = this.map()?.wallPointAt(event);
-            if (point) this.update(wall => this.movePoint(wall, { ...drag, point }));
+            const point = this.map()?.wallPointAt(event) || drag.point;
+            this.update(wall => this.movePoint(wall, { ...drag, point }));
         });
-        overlay.addEventListener('pointercancel', () => { this.drag = null; this.draw(); });
+        const cancelDrag = event => {
+            if (this.drag?.id === event.pointerId) this.cancelGesture();
+        };
+        overlay.addEventListener('pointercancel', cancelDrag);
+        overlay.addEventListener('lostpointercapture', event => {
+            if (event.target === overlay) cancelDrag(event);
+        });
     }
 
     movePoint(wall, { index, key, point }) {
@@ -336,25 +362,23 @@ export class WallEditor {
         if (!this.overlay || !map) return;
         this.updateCursor(this.cursorPoint);
         map.renderer.domElement.toggleAttribute('data-door-brush', this.tool === 'door');
-        const wall = structuredClone(this.wall());
+        const wall = this.previewWall();
         if (!wall) {
             this.overlay.replaceChildren();
             this.overlayContent = null;
             return;
         }
-        if (this.drag?.point) this.movePoint(wall, this.drag);
         const project = point => map.projectWallPoint(point);
         const samples = sampleWall(wall.nodes, wall.closed);
         const pointList = points => points.map(point => project(point).join(',')).join(' ');
-        const doors = this.stroke?.doors ?? wall.doors;
-        const spans = wallSpans(samples, doors);
+        const spans = wallSpans(samples, wall.doors);
         const dot = (point, className, attrs = '') => {
             const [x, y] = project(point);
             return `<circle cx="${x}" cy="${y}" r="${className === 'wall-anchor' ? 5 : 4}" class="${className}" ${attrs}/>`;
         };
         const content = spans.map(span => {
             const paths = this.tool === 'door'
-                ? map.projectWallSegments(span.points.map((point, distance) => ({ point, distance })), wall.height)
+                ? map.projectWallSegments(span.points.map((point, distance) => ({ point, distance })))
                     .map(segment => segment.map(({ point }) => point.join(',')).join(' '))
                 : [pointList(span.points)];
             return paths.map(points => `<polyline class="wall-centerline ${span.base > 0 ? 'wall-opening' : ''}" points="${points}"/>`).join('');

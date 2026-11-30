@@ -286,13 +286,12 @@ export class MapView {
         const point = new THREE.Vector3(x, 0, z).project(this.camera);
         return [(point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2];
     }
-    projectWallSegments(samples, height) {
+    projectWallSegments(samples) {
         const { camera } = this;
         camera.updateMatrixWorld();
-        const top = camera.isPerspectiveCamera ? height : 0;
         const near = camera.near * 1.0001;
         const projected = samples.map(({ point: [x, z], distance }) => {
-            const vector = new THREE.Vector3(x, top, z).applyMatrix4(camera.matrixWorldInverse);
+            const vector = new THREE.Vector3(x, 0, z).applyMatrix4(camera.matrixWorldInverse);
             return { vector, distance, depth: -vector.z };
         });
         const result = [];

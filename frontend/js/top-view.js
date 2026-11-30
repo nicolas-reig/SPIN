@@ -170,7 +170,8 @@ export class TopView {
         this.thickness = target(false);
         this.openColumn = target(false);
         this.occlusion = target(false, LinearFilter);
-        this.colorFrame = new RenderTarget(1, 1, { depthBuffer: false });
+        // Keep scene depth through the color pass so geometry can occlude transparent beams.
+        this.colorFrame = new RenderTarget(1, 1, { depthBuffer: true });
         this.antialias = new PostProcessing(renderer, fxaa(texture(this.colorFrame.texture).level(0)));
         this.antialias.outputColorTransform = false;
         this.reference = uniform(0);

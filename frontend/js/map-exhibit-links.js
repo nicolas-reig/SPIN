@@ -44,15 +44,15 @@ function createBeam(geometry, capGeometry, { length, travel, cycle, delay, prima
     const selection = uniform(new Color()), leading = uniform(new Color());
     const progress = uv().x;
     const trailOffset = head.sub(progress).mul(length / trailLength);
-    const overlay = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false };
-    const material = new MeshBasicNodeMaterial(overlay);
+    const materialOptions = { transparent: true, depthTest: true, depthWrite: false, toneMapped: false };
+    const material = new MeshBasicNodeMaterial(materialOptions);
     material.colorNode = mix(leading, selection, trailOffset.div(fullColorStop).saturate());
     const fade = trailOffset.sub(fullColorStop).div(1 - fullColorStop).saturate().pow(fadePower).oneMinus();
     material.opacityNode = mix(fade, .8, still)
         .mul(progress.lessThanEqual(head).and(progress.greaterThanEqual(tail)).select(1, 0));
     const beam = new Mesh(geometry, material);
     beam.renderOrder = 1;
-    const cap = new Mesh(capGeometry, new MeshBasicMaterial(overlay));
+    const cap = new Mesh(capGeometry, new MeshBasicMaterial(materialOptions));
     cap.scale.setScalar(geometry.parameters.radius);
     cap.renderOrder = 2;
     beam.add(cap);

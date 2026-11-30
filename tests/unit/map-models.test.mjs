@@ -142,6 +142,10 @@ test('linked targets change material as the arc reaches them and restore their s
     assert.ok(Math.abs(first.userData.trail.head.value - .4140625) < 1e-9);
     const { cap, leading, selection } = first.userData.trail;
     assert.equal(cap.visible, true);
+    for (const material of [first.material, cap.material]) {
+        assert.equal(material.depthTest, true, 'opaque geometry can occlude the beam and its tip');
+        assert.equal(material.depthWrite, false, 'transparent beam fragments do not block later beams');
+    }
     const earlyColor = leading.value.clone();
     const { h } = color.getHSL({}, THREE.SRGBColorSpace);
     const pale = new THREE.Color().setHSL(h, 1, .95, THREE.SRGBColorSpace);

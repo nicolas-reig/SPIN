@@ -137,7 +137,7 @@ export class MapExhibitLinks {
             beam.geometry.setDrawRange(start * indicesPerSegment, Math.max(0, finish - start) * indicesPerSegment);
             still.value = Number(reducedMotion);
             blue.value.copy(color);
-            tipBrightness.value = reducedMotion ? 0 : .12 * (1 - front);
+            tipBrightness.value = reducedMotion ? 0 : .26 * (1 - front);
 
             cap.visible = beam.visible && !reducedMotion && head.value < 1;
             if (cap.visible) {

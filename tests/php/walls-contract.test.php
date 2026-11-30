@@ -42,6 +42,13 @@ try {
     testCheck($store->mutate($body)['snapshot']['revision'] === $saved['revision'], 'A retried signed save returns its receipt');
     $body['requestId'] = 'wall-save-0002';
     testError(fn() => $store->mutate($body), 'conflict', 409);
+    $closed = $wall + ['closed' => true];
+    $closed['nodes'][0]['in'] = [1, .5];
+    $closed['nodes'][2]['out'] = [4, 3];
+    $svg = Walls::svg([$closed], 'Synthetic Tester');
+    testCheck(str_contains($svg, 'C 4 3 1 0.5 0 0 Z'), 'A Bézier closing segment ends with SVG close-path');
+    testWrite($wallPath, $svg);
+    testCheck(Walls::read($wallPath)['walls'][0] == $closed, 'Closed paths keep their closing handles after reload');
     testWrite($wallPath, '<svg xmlns="http://www.w3.org/2000/svg"><path d="unsupported"/></svg>');
     $invalid = $store->snapshot();
     testCheck($invalid['floors'][0]['wallsInvalid'] === true, 'An unreadable wall file keeps floor navigation available');

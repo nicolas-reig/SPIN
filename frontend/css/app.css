@@ -3642,6 +3642,22 @@ body.wall-editing {
     border-radius: 50%;
     box-shadow: 0 0 0 1px #fffd;
 }
+.wall-brush-cursor {
+    display: grid;
+    place-items: center;
+    color: transparent;
+    font-weight: 700;
+}
+.wall-brush-cursor[data-erasing] {
+    color: #252d35;
+    text-shadow: 0 0 3px white;
+}
+.wall-properties #wall-name {
+    background: var(--edit-accent);
+    color: white;
+    border-color: transparent;
+}
+
 
 .wall-overlay {
     position: absolute;

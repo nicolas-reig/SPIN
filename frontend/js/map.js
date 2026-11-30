@@ -79,9 +79,7 @@ export class MapView {
             return [name, material];
         }));
         this.wallMaterial = new THREE.MeshStandardMaterial({ color: '#c3ccd5', roughness: .9 });
-        this.selectedWallMaterial = this.wallMaterial.clone();
-        this.selectedWallMaterial.color.set('#515a63');
-        this.sharedMaterials = new Set([...Object.values(this.materials), this.wallMaterial, this.selectedWallMaterial]);
+        this.sharedMaterials = new Set([...Object.values(this.materials), this.wallMaterial]);
         this.stopColorUpdates = onColorModeChange(() => this.updateColors());
         this.generation = 0;
         this.mode = 'perspective';
@@ -176,7 +174,7 @@ export class MapView {
                 else delete canvas.dataset.exhibitHover;
             });
         };
-        const brush = (phase, event) => this.onWallBrush(phase, this.wallPointAt(event), this.wallPointer(event));
+        const brush = (phase, event) => this.onWallBrush(phase, this.wallPointAt(event), this.wallPointer(event), event.shiftKey);
         listen(canvas, 'pointerdown', event => {
             if (!this.wallEditing || event.button !== 0 || !event.isPrimary || !brush('start', event)) return;
             event.preventDefault();
@@ -185,7 +183,7 @@ export class MapView {
             canvas.setPointerCapture(event.pointerId);
         }, true);
         listen(canvas, 'pointermove', event => {
-            if (this.wallEditing) this.onWallBrush('hover', null, this.wallPointer(event));
+            if (this.wallEditing) this.onWallBrush('hover', null, this.wallPointer(event), event.shiftKey);
             if (this.wallPointerId !== event.pointerId) return;
             event.stopImmediatePropagation();
             brush('move', event);
@@ -288,21 +286,37 @@ export class MapView {
         const point = new THREE.Vector3(x, 0, z).project(this.camera);
         return [(point.x + 1) * this.width / 2, (1 - point.y) * this.height / 2];
     }
-    setWalls(walls, selectedWall) {
-        const key = JSON.stringify(walls);
-        if (this.wallGeometry?.parent !== this.root || key !== this.wallKey) {
-            if (this.wallGeometry?.parent === this.root) {
-                this.wallGeometry.removeFromParent();
-                dispose(this.wallGeometry, this.sharedMaterials);
+    setWalls(walls) {
+        if (this.wallRoot !== this.root) {
+            this.wallRoot = this.root;
+            this.wallGeometry = new THREE.Group();
+            this.wallEntries = new Map();
+        }
+        const wanted = new Set(walls.map(wall => wall.id));
+        let changed = false;
+        for (const [id, entry] of this.wallEntries) {
+            if (wanted.has(id)) continue;
+            entry.object.removeFromParent();
+            dispose(entry.object, this.sharedMaterials);
+            this.wallEntries.delete(id);
+            changed = true;
+        }
+        for (const wall of walls) {
+            const key = JSON.stringify(wall);
+            const previous = this.wallEntries.get(wall.id);
+            if (previous?.key === key) continue;
+            if (previous) {
+                previous.object.removeFromParent();
+                dispose(previous.object, this.sharedMaterials);
             }
-            this.wallGeometry = walls.length ? wallMeshes(walls, this.wallMaterial) : null;
-            this.wallKey = key;
-            if (this.wallGeometry) this.root.add(this.wallGeometry);
-            this.boundsDirty = true;
+            const object = wallMeshes([wall], this.wallMaterial);
+            this.wallEntries.set(wall.id, { key, object });
+            this.wallGeometry.add(object);
+            changed = true;
         }
-        for (const mesh of this.wallGeometry?.children || []) {
-            mesh.material = mesh.userData.wallId === selectedWall ? this.selectedWallMaterial : this.wallMaterial;
-        }
+        if (this.wallEntries.size && this.wallGeometry.parent !== this.root) this.root.add(this.wallGeometry);
+        else if (!this.wallEntries.size) this.wallGeometry.removeFromParent();
+        if (changed) this.boundsDirty = true;
         this.requestRender();
     }
     pickExhibit(event) {
@@ -431,7 +445,7 @@ export class MapView {
         this.requestRender();
     }
     async setData(data, floorId, selected, editing = false, {
-        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits, walls = null, selectedWall = null
+        reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits, walls = null
     } = {}) {
         this.cancelTransform();
         if (this.data?.assets !== data.assets) this.assetRevisions = new Map(data.assets.map(asset => [asset.id, asset.revision]));
@@ -465,7 +479,7 @@ export class MapView {
                 applyTransform(object, exhibit.transform);
                 exhibit.models.forEach((instance, index) => applyTransform(object.children[index], instance.transform));
             }
-            this.setWalls(floorWalls, selectedWall);
+            this.setWalls(floorWalls);
             this.boundsDirty = true;
             this.highlight(selected);
             if (reset) this.home();
@@ -538,7 +552,7 @@ export class MapView {
             dispose(this.root, this.sharedMaterials);
             this.root = next;
             this.scene.add(next);
-            this.setWalls(floorWalls, selectedWall);
+            this.setWalls(floorWalls);
             this.boundsDirty = true;
             this.updateCameraLimits();
             this.objects = objects;

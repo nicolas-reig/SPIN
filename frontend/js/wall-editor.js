@@ -1,12 +1,12 @@
 import { coordinateNumber, coordinateVector } from './domain.js';
 import { escape as esc } from './markdown.js';
 import { t } from './locale.js';
-import { brushWallIntervals, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallDefaults, wallNode, wallSpans } from './walls.js';
+import { brushWallIntervals, eraseDoorInterval, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallDefaults, wallNode, wallSpans } from './walls.js';
 import { uid } from './api.js';
 
 export class WallEditor {
-    constructor({ map, walls, commit, render, notify, persist }) {
-        Object.assign(this, { map, walls, commit, render, notify, persist });
+    constructor({ map, walls, commit, render, notify, persist, preview }) {
+        Object.assign(this, { map, walls, commit, render, notify, persist, preview });
         this.radius = 18;
         this.reset();
     }
@@ -17,6 +17,7 @@ export class WallEditor {
         this.drawing = null;
         this.tool = 'wall';
         this.stroke = null;
+        this.setInverted(false);
         this.drag = null;
         this.overlayContent = null;
         this.overlay?.replaceChildren();
@@ -34,10 +35,15 @@ export class WallEditor {
         this.render();
     }
 
+    setInverted(inverted) {
+        this.inverted = inverted;
+        this.cursor?.toggleAttribute('data-erasing', inverted);
+    }
+
     setTool(tool) {
         if (!['door', 'wall'].includes(tool)) return;
-        this.stroke = null;
-        if (tool !== this.tool) this.drawing = null;
+        if (this.stroke) this.brush('cancel');
+        this.drawing = null;
         this.tool = tool;
         this.render();
     }
@@ -60,6 +66,7 @@ export class WallEditor {
                     <div class="field"><label for="wall-name">${esc(t('name'))}</label><input id="wall-name" data-wall-field="name" maxlength="160" required value="${esc(current.name)}"></div>
                     <div class="row wall-dimensions">${[['height', 100], ['thickness', 10]].map(([key, max]) => `<div class="field"><label for="wall-${key}">${esc(t('wall' + (key === 'height' ? 'Height' : 'Thickness')))}</label>
                         <input id="wall-${key}" data-wall-field="${key}" type="number" inputmode="decimal" min=".01" max="${max}" step="any" required value="${current[key]}"></div>`).join('')}</div>
+                    ${this.drawing && current.nodes.length >= 3 ? button('closeWallPath', 'closePath') : ''}
                     ${this.draft ? button('cancel', 'cancel') : button('removeWall', 'remove')}
                     <ul class="wall-doors">${current.doors.map(([from, to], i) => `<li><span>${esc(t('door'))} ${i + 1} · ${Math.round(from * 1000) / 10}–${Math.round(to * 1000) / 10}%</span>
                         <button type="button" data-wall-door="${i}">${esc(t('remove'))}</button></li>`).join('')}</ul>
@@ -92,7 +99,7 @@ export class WallEditor {
         });
     }
 
-    command(command) {
+    command(command, point = null) {
         const wall = this.wall();
         if (command === 'new') {
             if (this.draft || this.walls().length >= 100) return;
@@ -100,12 +107,15 @@ export class WallEditor {
             const names = new Set(this.walls().map(wall => wall.name.toLocaleLowerCase()));
             while (names.has((t('wall') + ' ' + number).toLocaleLowerCase())) number++;
             this.selected = null;
-            this.draft = { id: 'wall-' + uid(), name: t('wall') + ' ' + number, ...wallDefaults, nodes: [], doors: [] };
+            this.draft = { id: 'wall-' + uid(), name: t('wall') + ' ' + number, ...wallDefaults, nodes: point ? [wallNode(point)] : [], doors: [] };
             this.tool = 'wall';
             this.render();
             const name = document.querySelector('#wall-name');
             name?.focus({ preventScroll: true });
             name?.select();
+        } else if (command === 'closePath' && this.drawing && wall?.nodes.length >= 3) {
+            this.drawing = null;
+            this.update(item => { item.closed = true; });
         } else if (command === 'cancel') {
             this.draft = null;
             this.drawing = null;
@@ -146,7 +156,7 @@ export class WallEditor {
         const map = this.map();
         let closest = null;
         for (const wall of walls) {
-            const hit = nearestWallPoint(sampleWall(wall.nodes), point);
+            const hit = nearestWallPoint(sampleWall(wall.nodes, wall.closed), point);
             if (!hit.point) continue;
             const [x, y] = map.projectWallPoint(hit.point);
             const distance = Math.hypot(x - pointer[0], y - pointer[1]);
@@ -163,7 +173,9 @@ export class WallEditor {
             this.update(wall => wall.nodes.push(wallNode(point)));
             return;
         }
-        this.select(this.pick(point, pointer, this.walls())?.wall.id);
+        const hit = this.pick(point, pointer, this.walls());
+        if (hit) this.select(hit.wall.id);
+        else this.command('new', point);
     }
 
     updateCursor(pointer) {
@@ -175,13 +187,15 @@ export class WallEditor {
         this.cursor.style.setProperty('--brush-diameter', `${this.radius * 2}px`);
     }
 
-    brush(phase, point, pointer) {
+    brush(phase, point, pointer, inverted = this.inverted) {
+        this.setInverted(inverted);
         if (phase === 'hover' || phase === 'leave') {
             this.updateCursor(phase === 'hover' ? pointer : null);
             return;
         }
         if (phase === 'cancel') {
             this.stroke = null;
+            this.preview();
             this.draw();
             return;
         }
@@ -192,10 +206,11 @@ export class WallEditor {
             this.selected = hit.wall.id;
             this.drawing = null;
             const map = this.map();
-            const samples = sampleWall(hit.wall.nodes).map(sample => ({ ...sample, point: map.projectWallPoint(sample.point) }));
+            const samples = sampleWall(hit.wall.nodes, hit.wall.closed).map(sample => ({ ...sample, point: map.projectWallPoint(sample.point) }));
             this.stroke = { samples, pointer, doors: hit.wall.doors };
             this.paint(pointer);
             this.render();
+            this.previewStroke();
             return true;
         }
         if (!this.stroke) return;
@@ -204,17 +219,31 @@ export class WallEditor {
             const { doors } = this.stroke;
             this.stroke = null;
             this.update(wall => { wall.doors = doors; });
-        } else this.draw();
+            this.preview();
+            this.draw();
+        } else {
+            this.previewStroke();
+            this.draw();
+        }
+    }
+
+    previewStroke() {
+        if (this.previewFrame) return;
+        this.previewFrame = requestAnimationFrame(() => {
+            this.previewFrame = 0;
+            if (this.stroke) this.preview(this.selected, this.stroke.doors);
+        });
     }
 
     paint(pointer) {
         if (!pointer) return;
         const { samples, pointer: previous } = this.stroke;
-        const steps = Math.max(1, Math.ceil(Math.hypot(pointer[0] - previous[0], pointer[1] - previous[1]) / (this.radius / 3)));
+        const steps = Math.min(256, Math.max(1, Math.ceil(Math.hypot(pointer[0] - previous[0], pointer[1] - previous[1]) / (this.radius / 3))));
+        const apply = this.inverted ? eraseDoorInterval : mergeDoorInterval;
         for (let step = 1; step <= steps; step++) {
             const at = pointer.map((value, axis) => previous[axis] + (value - previous[axis]) * step / steps);
             for (const [from, to] of brushWallIntervals(samples, at, this.radius)) {
-                this.stroke.doors = mergeDoorInterval(this.stroke.doors, from, to);
+                this.stroke.doors = apply(this.stroke.doors, from, to);
             }
         }
         this.stroke.pointer = pointer;
@@ -239,13 +268,17 @@ export class WallEditor {
         this.cursor = document.createElement('div');
         this.cursor.className = 'wall-brush-cursor';
         this.cursor.setAttribute('aria-hidden', 'true');
+        this.cursor.textContent = '−';
         this.cursor.hidden = true;
         host.append(this.cursor);
+        overlay.addEventListener('click', event => {
+            if (this.drawing && event.target.closest('[data-wall-point="p"][data-index="0"]')) this.command('closePath');
+        });
         overlay.addEventListener('dblclick', event => {
             const handle = event.target.closest('[data-wall-point="p"]');
             if (!handle || this.tool === 'door') return;
             const index = Number(handle.dataset.index);
-            this.update(wall => { wall.nodes[index] = toggleWallCurve(wall.nodes, index); });
+            this.update(wall => { wall.nodes[index] = toggleWallCurve(wall.nodes, index, wall.closed); });
         });
         overlay.addEventListener('pointerdown', event => {
             const handle = event.target.closest('[data-wall-point]');
@@ -275,7 +308,9 @@ export class WallEditor {
     movePoint(wall, { index, key, point }) {
         const node = wall.nodes[index];
         if (key === 'p') {
-            if ([wall.nodes[index - 1], wall.nodes[index + 1]].some(other => other?.p.every((v, i) => v === point[i]))) return;
+            const previous = wall.nodes[index - 1] || (wall.closed && wall.nodes.at(-1));
+            const next = wall.nodes[index + 1] || (wall.closed && wall.nodes[0]);
+            if ([previous, next].some(other => other?.p.every((v, i) => v === point[i]))) return;
             for (const handle of ['in', 'out']) {
                 if (node[handle]) node[handle] = coordinateVector(node[handle].map((v, i) => v + point[i] - node.p[i]));
             }
@@ -296,7 +331,7 @@ export class WallEditor {
         }
         if (this.drag?.point) this.movePoint(wall, this.drag);
         const project = point => map.projectWallPoint(point);
-        const samples = sampleWall(wall.nodes);
+        const samples = sampleWall(wall.nodes, wall.closed);
         const pointList = points => points.map(point => project(point).join(',')).join(' ');
         const doors = this.stroke?.doors ?? wall.doors;
         const spans = wallSpans(samples, doors);

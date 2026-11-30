@@ -716,3 +716,23 @@ test('hardware and whole-exhibit selection use purple selected material and mute
     assert.ok(meshes(view.objects.get('first')).every(mesh => mesh.material === view.materials.selection));
     view.destroy();
 });
+
+test('wall meshes keep a four-corner straight footprint and weld a closed seam', async () => {
+    const { wallMeshes } = await import('../../frontend/js/wall-mesh.js');
+    const { wallNode } = await import('../../frontend/js/walls.js');
+    const material = new THREE.MeshStandardMaterial();
+    const base = { id: 'wall-topology', height: 2.5, thickness: .2, doors: [] };
+    const count = (...args) => {
+        const group = wallMeshes(...args);
+        const geometry = group.children[0].geometry;
+        const position = geometry.getAttribute('position');
+        const vertices = new Set(Array.from({ length: position.count }, (_, i) =>
+            [position.getX(i), position.getY(i), position.getZ(i)].join(',')));
+        assert.equal(geometry.getAttribute('normal').count, position.count);
+        geometry.dispose();
+        return vertices.size;
+    };
+    assert.equal(count([{ ...base, nodes: [[0, 0], [2, 0], [4, 0]].map(wallNode) }], material), 8);
+    assert.equal(count([{ ...base, closed: true, nodes: [[0, 0], [4, 0], [4, 4], [0, 4]].map(wallNode) }], material), 16);
+    material.dispose();
+});

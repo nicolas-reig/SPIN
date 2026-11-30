@@ -36,9 +36,11 @@ final class Walls
             $ids[$id] = true;
             $height = self::number($wall['height'] ?? null, .01, 100);
             $thickness = self::number($wall['thickness'] ?? null, .01, 10);
+            $closed = $wall['closed'] ?? false;
+            if (!is_bool($closed)) throw new ApiError('invalidWalls');
             $nodes = $wall['nodes'] ?? null;
             $doors = $wall['doors'] ?? null;
-            if (!is_array($nodes) || !array_is_list($nodes) || count($nodes) < 2 || count($nodes) > 100 ||
+            if (!is_array($nodes) || !array_is_list($nodes) || count($nodes) < ($closed ? 3 : 2) || count($nodes) > 100 ||
                 !is_array($doors) || !array_is_list($doors) || count($doors) > 50) throw new ApiError('invalidWalls');
             $nodes = array_map(fn($node) => [
                 'p' => self::point($node['p'] ?? null),
@@ -48,6 +50,7 @@ final class Walls
             foreach ($nodes as $index => $node) {
                 if ($index > 0 && $node['p'] === $nodes[$index - 1]['p']) throw new ApiError('invalidWalls');
             }
+            if ($closed && $nodes[0]['p'] === $nodes[array_key_last($nodes)]['p']) throw new ApiError('invalidWalls');
             $normalizedDoors = [];
             foreach ($doors as $door) {
                 $start = self::number($door[0] ?? null, 0, 1);
@@ -55,14 +58,15 @@ final class Walls
                 if ($start >= $end || count($door) !== 2) throw new ApiError('invalidWalls');
                 $normalizedDoors[] = [$start, $end];
             }
-            $result[] = compact('id', 'name', 'height', 'thickness', 'nodes') + ['doors' => $normalizedDoors];
+            $result[] = compact('id', 'name', 'height', 'thickness', 'nodes') + ['doors' => $normalizedDoors] + ($closed ? ['closed' => true] : []);
         }
         return $result;
     }
 
-    private static function pathData(array $nodes): string
+    private static function pathData(array $nodes, bool $closed): string
     {
         $d = 'M ' . implode(' ', $nodes[0]['p']);
+        if ($closed && ($nodes[array_key_last($nodes)]['out'] || $nodes[0]['in'])) $nodes[] = $nodes[0];
         for ($i = 1; $i < count($nodes); $i++) {
             $previous = $nodes[$i - 1];
             $node = $nodes[$i];
@@ -70,12 +74,14 @@ final class Walls
                 ? ' C ' . implode(' ', [...($previous['out'] ?? $previous['p']), ...($node['in'] ?? $node['p']), ...$node['p']])
                 : ' L ' . implode(' ', $node['p']);
         }
-        return $d;
+        return $d . ($closed ? ' Z' : '');
     }
 
     private static function fromPath(string $d): array
     {
         $tokens = preg_split('/[\s,]+/', trim($d));
+        $closed = end($tokens) === 'Z';
+        if ($closed) array_pop($tokens);
         $nodes = [];
         for ($i = 0; $i < count($tokens);) {
             $command = $tokens[$i++];
@@ -98,7 +104,11 @@ final class Walls
             $nodes[] = ['p' => $point, 'in' => $incoming, 'out' => null];
             $i += $length;
         }
-        return $nodes;
+        if ($closed && count($nodes) > 1 && $nodes[0]['p'] === $nodes[array_key_last($nodes)]['p']) {
+            $end = array_pop($nodes);
+            $nodes[0]['in'] = $end['in'];
+        }
+        return ['nodes' => $nodes, 'closed' => $closed];
     }
 
     public static function read(string $path): array
@@ -126,9 +136,8 @@ final class Walls
                     'name' => $pathNode->getElementsByTagNameNS(self::NS, 'title')->item(0)?->textContent,
                     'height' => (float)$height,
                     'thickness' => (float)$thickness,
-                    'nodes' => self::fromPath($pathNode->getAttribute('d')),
                     'doors' => json_decode($pathNode->getAttribute('data-doors') ?: '[]', true, 8, JSON_THROW_ON_ERROR)
-                ];
+                ] + self::fromPath($pathNode->getAttribute('d'));
             }
             return ['walls' => self::validate($walls), 'wallsRevision' => $revision];
         } catch (ApiError | JsonException) {
@@ -150,7 +159,7 @@ final class Walls
                     $zs[] = $z;
                 }
             }
-            $paths[] = '  <path id="' . $wall['id'] . '" d="' . self::pathData($wall['nodes']) .
+            $paths[] = '  <path id="' . $wall['id'] . '" d="' . self::pathData($wall['nodes'], $wall['closed'] ?? false) .
                 '" data-height="' . $wall['height'] . '" data-thickness="' . $wall['thickness'] .
                 '" data-doors="' . $escape(json_encode($wall['doors'], JSON_THROW_ON_ERROR)) .
                 '" stroke-width="' . $wall['thickness'] . '"><title>' . $escape($wall['name']) . '</title></path>';

@@ -7,25 +7,40 @@ export const wallNode = point => ({ p: coordinateVector(point), in: null, out: n
 const interpolate = (a, b, t) => a.map((v, axis) => v + (b[axis] - v) * t);
 const length = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-export function sampleWall(nodes) {
-    if (!nodes.length) return [];
-    const samples = [{ point: nodes[0].p, distance: 0 }];
-    for (let i = 1; i < nodes.length; i++) {
-        const { p: a, out } = nodes[i - 1];
-        const { p: b, in: incoming } = nodes[i];
-        const curved = Boolean(out || incoming);
-        const c = out || a, d = incoming || b;
-        const steps = curved ? Math.min(64, Math.max(12, Math.ceil((length(a, c) + length(c, d) + length(d, b)) * 4))) : 1;
-        for (let step = 1; step <= steps; step++) {
-            const t = step / steps;
-            const point = curved ? interpolate(interpolate(interpolate(a, c, t), interpolate(c, d, t), t),
-                interpolate(interpolate(c, d, t), interpolate(d, b, t), t), t) : b;
-            const previous = samples.at(-1);
-            const distance = length(previous.point, point);
-            if (distance > 1e-7) samples.push({ point, distance: previous.distance + distance });
-        }
+function sampleCurve(a, b, c, d, add, depth = 0) {
+    const chord = length(a, d);
+    const excess = length(a, b) + length(b, c) + length(c, d) - chord;
+    const distance = point => chord ? Math.abs((d[0] - a[0]) * (point[1] - a[1]) -
+        (d[1] - a[1]) * (point[0] - a[0])) / chord : length(a, point);
+    if (depth === 8 || (excess < .003 && Math.max(distance(b), distance(c)) < .003)) {
+        add(d);
+        return;
     }
-    return samples;
+    const ab = interpolate(a, b, .5), bc = interpolate(b, c, .5), cd = interpolate(c, d, .5);
+    const abc = interpolate(ab, bc, .5), bcd = interpolate(bc, cd, .5);
+    const mid = interpolate(abc, bcd, .5);
+    sampleCurve(a, ab, abc, mid, add, depth + 1);
+    sampleCurve(mid, bcd, cd, d, add, depth + 1);
+}
+
+export function sampleWall(nodes, closed = false) {
+    if (!nodes.length) return [];
+    const points = [nodes[0].p];
+    const add = point => {
+        const previous = points.at(-1), earlier = points.at(-2);
+        const step = length(previous, point);
+        if (step < 1e-7) return;
+        if (earlier && Math.abs(length(earlier, previous) + step - length(earlier, point)) < 1e-9) points.pop();
+        points.push(point);
+    };
+    for (let i = 1; i < nodes.length + Number(closed); i++) {
+        const { p: a, out } = nodes[i - 1];
+        const { p: b, in: incoming } = nodes[i % nodes.length];
+        if (out || incoming) sampleCurve(a, out || a, incoming || b, b, add);
+        else add(b);
+    }
+    let distance = 0;
+    return points.map((point, i) => ({ point, distance: distance += i ? length(points[i - 1], point) : 0 }));
 }
 
 export function nearestWallPoint(samples, point) {
@@ -64,11 +79,11 @@ export function wallSpans(samples, doors) {
     });
 }
 
-export function toggleWallCurve(nodes, index) {
+export function toggleWallCurve(nodes, index, closed = false) {
     const node = nodes[index];
     if (node.in || node.out) return { ...node, in: null, out: null };
-    const before = nodes[index - 1]?.p;
-    const after = nodes[index + 1]?.p;
+    const before = (nodes[index - 1] || (closed && nodes.at(-1)))?.p;
+    const after = (nodes[index + 1] || (closed && nodes[0]))?.p;
     const a = before || node.p, b = after || node.p;
     const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const handle = (point, sign) => coordinateVector(node.p.map((value, axis) =>
@@ -111,4 +126,14 @@ export function brushWallIntervals(samples, pointer, radius) {
         }
     }
     return intervals;
+}
+
+export function eraseDoorInterval(doors, start, end) {
+    const from = coordinateNumber(start), to = coordinateNumber(end);
+    if (from >= to) return doors;
+    const remaining = doors.flatMap(([a, b]) => {
+        if (to <= a || from >= b) return [[a, b]];
+        return [...(from > a ? [[a, from]] : []), ...(to < b ? [[to, b]] : [])];
+    });
+    return remaining.length <= 50 ? remaining : doors;
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brushWallIntervals, doorHeight, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallNode, wallSpans } from '../../frontend/js/walls.js';
+import { brushWallIntervals, doorHeight, eraseDoorInterval, mergeDoorInterval, nearestWallPoint, sampleWall, toggleWallCurve, wallNode, wallSpans } from '../../frontend/js/walls.js';
 
 test('sharp joints stay on their polyline and doors split the whole centerline by arc length', () => {
     const samples = sampleWall([[0, 0], [4, 0], [4, 6]].map(wallNode));
@@ -39,4 +39,19 @@ test('a circular doorway brush cuts only the path inside its radius', () => {
     assert.deepEqual(brushWallIntervals(samples, [50, 0], 20), [[.3, .7]]);
     assert.deepEqual(brushWallIntervals(samples, [50, 20], 10), []);
     assert.deepEqual(brushWallIntervals(samples, [0, 0], 10), [[0, .1]]);
+});
+
+test('straight and collinear vertices produce only the two ends of an open path', () => {
+    const nodes = [[0, 0], [3, 0], [7, 0], [10, 0]].map(wallNode);
+    assert.deepEqual(sampleWall(nodes).map(sample => sample.point), [[0, 0], [10, 0]]);
+    nodes[0].out = [1, 0];
+    nodes[1].in = [2, 0];
+    assert.deepEqual(sampleWall(nodes).map(sample => sample.point), [[0, 0], [10, 0]]);
+});
+
+test('closing a path samples the final segment and Shift can split an opening', () => {
+    const triangle = [[0, 0], [4, 0], [4, 3]].map(wallNode);
+    assert.deepEqual(sampleWall(triangle, true).map(sample => sample.distance), [0, 4, 7, 12]);
+    assert.deepEqual(eraseDoorInterval([[.1, .5], [.6, .8]], .2, .4), [[.1, .2], [.4, .5], [.6, .8]]);
+    assert.deepEqual(eraseDoorInterval([[.1, .5]], .05, .6), []);
 });

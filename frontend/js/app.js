@@ -137,6 +137,10 @@ const walls = () => edit?.value.wallEdits?.[floorId]?.walls || floor()?.walls ||
 const wallEditor = new WallEditor({
     map: () => map,
     walls,
+    preview: (id, doors) => {
+        if (!map || map.floor?.id !== floorId) return;
+        map.setWalls(id ? walls().map(wall => wall.id === id ? { ...wall, doors } : wall) : walls());
+    },
     persist: () => { persistEdit(); updateMap(); },
     commit: (items, rebuild = true) => {
         const current = floor();
@@ -563,7 +567,7 @@ function renderSidebar() {
                 ${appMenu()}
             </div>
         </div>`;
-    if (wallActive()) $('#sidebar h2').textContent = t('wallsOnFloor');
+    if (wallActive()) $('#sidebar h2').textContent = t('wallEditor');
     $('#search').addEventListener('input', e => {
         query = e.target.value;
         renderList();
@@ -762,9 +766,9 @@ async function initializeMap() {
             onWallPoint: (point, pointer) => {
                 if (wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid) wallEditor.point(point, pointer);
             },
-            onWallBrush: (phase, point, pointer) =>
+            onWallBrush: (phase, point, pointer, invert) =>
                 wallActive() && !editSave?.saving && !editConflict?.open && !floor()?.wallsInvalid &&
-                wallEditor.brush(phase, point, pointer),
+                wallEditor.brush(phase, point, pointer, invert),
             onMode: mode => { mapMode = mode; syncUrl(); mapControls?.update(); },
             onCamera: () => {
                 mapControls?.update();
@@ -802,7 +806,7 @@ async function updateMap(reset = false) {
             reset, selection: wallActive() ? [] : [...selectionIds()],
             hardwareSelection: edit && !wallEditing ? hardwareSelection : [],
             savedExhibits: (edit?.base || snapshot).exhibits,
-            walls: walls(), selectedWall: wallActive() ? wallEditor.selected : null
+            walls: walls()
         });
     }
     updateTransformFields(null, { groupsOnly: true });
@@ -2857,6 +2861,11 @@ document.addEventListener('click', async event => {
         announce(errorText(error));
     }
 });
+
+for (const type of ['keydown', 'keyup']) document.addEventListener(type, event => {
+    if (event.key === 'Shift' && wallActive()) wallEditor.setInverted(event.shiftKey);
+});
+window.addEventListener('blur', () => wallEditor.setInverted(false));
 
 document.addEventListener('keydown', async event => {
     if ($('#dialog').open || event.defaultPrevented) return;

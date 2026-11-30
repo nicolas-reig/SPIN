@@ -112,6 +112,12 @@ A floor entry with both default views looks like this:
 }
 ```
 
+#### Procedural walls
+
+SPIN saves authored walls in `Assets/Floors/<floor>/walls.svg`. Each direct SVG `path` is one wall. Its `id` identifies the wall and its `title` contains the instance name. The `d` attribute uses absolute `M`, `L`, `C`, and closing `Z` commands and stores the centerline in world X/Z metres. The path is extruded vertically from Y=0. The `data-height` and `data-thickness` values are in metres. New walls default to 2.58441 m high and 0.2 m thick.
+
+The `data-doors` attribute is an array of `[start, end]` intervals expressed as fractions of centerline length. Each interval opens the full wall thickness from Y=0 up to 1.83719 m or the wall top, whichever is lower. The SVG root records the last editor in `data-last-edited-by`. The signed structure save commits floor walls and exhibit changes together. The service account needs write access to the floor folder to save a wall. Floors without a walls file remain editable.
+
 #### Hardware library
 
 Place reusable hardware models directly inside **`Assets/HardwareModels/`**, for example `Display.glb`, `LED Wall.glb` or `Speaker.glb`. The filename without `.glb` becomes the library name. Subfolders are not scanned. No hardware-library JSON file is needed.

@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { adaptiveExhibitName } from './exhibit-label.js';
+import { hardwareThumbnail, observeHardwareThumbnails, rankHardwareChoices } from './hardware-library.js';
 
 let active = null;
 let activePopover = null;
@@ -9,6 +10,7 @@ function close(refocus = false) {
     if (!active) return;
     const { button, menu } = active;
     button.setAttribute('aria-expanded', 'false');
+    active.stopPreviews?.();
     menu.remove();
     if (refocus && button.isConnected) button.focus();
     active = null;
@@ -16,7 +18,8 @@ function close(refocus = false) {
 
 function closePopover(refocus = false) {
     if (!activePopover) return;
-    const { details, summary, menu, placeholder, style } = activePopover;
+    const { details, summary, menu, placeholder, style, stopPreviews } = activePopover;
+    stopPreviews?.();
     activePopover = null;
     details.open = false;
     summary.setAttribute('aria-expanded', 'false');
@@ -41,6 +44,13 @@ function openPopover(details) {
     if (!menu || !summary) return;
     closeMenus();
     details.open = true;
+    const library = menu.dataset.hardwareLibrary;
+    if (library !== undefined) {
+        const choices = [...menu.querySelectorAll('[data-add-hardware]')].map(button => ({
+            id: button.dataset.addHardware, name: button.textContent, button
+        }));
+        menu.append(...rankHardwareChoices(choices, library).map(choice => choice.button));
+    }
     const style = menu.getAttribute('style');
     const width = Math.min(parseFloat(getComputedStyle(menu).width) || 220, innerWidth - 24);
     const placeholder = document.createComment('');
@@ -67,7 +77,8 @@ function openPopover(details) {
     summary.setAttribute('aria-expanded', 'true');
     menu.id ||= 'popover-' + ++serial;
     summary.setAttribute('aria-controls', menu.id);
-    activePopover = { details, summary, menu, placeholder, style };
+    activePopover = { details, summary, menu, placeholder, style,
+        stopPreviews: library === undefined ? null : observeHardwareThumbnails(menu) };
     menu.querySelector('button:not(:disabled), input, select + button')?.focus();
 }
 
@@ -114,11 +125,17 @@ function enhance(select) {
         menu.setAttribute('aria-label', label || '');
         button.setAttribute('aria-controls', menu.id);
         button.setAttribute('aria-expanded', 'true');
-        let options = [];
-        for (const option of select.options) {
+        const library = select.dataset.hardwareLibrary;
+        const choices = library === undefined ? select.options :
+            rankHardwareChoices([...select.options].map(option => ({ id: option.value, name: option.textContent, option })), library)
+                .map(choice => choice.option);
+        if (library !== undefined) menu.classList.add('hardware-library-menu');
+        const options = [];
+        for (const option of choices) {
             const item = document.createElement('button');
             item.type = 'button';
             setLabel(item, option.textContent);
+            if (option.dataset.modelPreview) item.insertAdjacentHTML('afterbegin', hardwareThumbnail(option.dataset.modelPreview));
             item.setAttribute('role', 'option');
             item.setAttribute('aria-selected', option.selected);
             item.tabIndex = -1;
@@ -132,8 +149,8 @@ function enhance(select) {
             if (!option.disabled) options.push(item);
         }
         (select.closest('dialog') || document.body).append(menu);
-        active = { button, menu };
         const rect = button.getBoundingClientRect();
+        active = { button, menu, rect };
         const width = Math.min(Math.max(rect.width, 180), innerWidth - 24);
         menu.style.width = width + 'px';
         menu.style.left = Math.max(12, Math.min(innerWidth - width - 12, rect.left)) + 'px';
@@ -142,6 +159,7 @@ function enhance(select) {
         menu.style.maxHeight = Math.max(80, Math.min(320, above ? rect.top - 18 : availableBelow)) + 'px';
         menu.style.top = (above ? rect.top - Math.min(menu.scrollHeight, parseFloat(menu.style.maxHeight)) - 6 : rect.bottom + 6) + 'px';
         menu.style.transformOrigin = above ? 'left bottom' : 'left top';
+        if (library !== undefined) active.stopPreviews = observeHardwareThumbnails(menu);
         options.find(item => item.getAttribute('aria-selected') === 'true')?.focus();
         let prefix = '', timer;
         menu.addEventListener('keydown', event => {
@@ -216,7 +234,10 @@ export function installSelects() {
     });
     window.addEventListener('resize', () => closeMenus());
     document.addEventListener('scroll', event => {
-        if (active && !active.menu.contains(event.target)) close();
+        if (active && !active.menu.contains(event.target)) {
+            const rect = active.button.getBoundingClientRect();
+            if (rect.top !== active.rect.top || rect.left !== active.rect.left) close();
+        }
         if (activePopover && !activePopover.menu.contains(event.target)) closePopover();
     }, true);
     update();

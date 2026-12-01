@@ -291,6 +291,35 @@ test('real mesh picking and pointer release commit a handle drag once', () => {
     controller.dispose();
 });
 
+test('the combined center translates even when a top-down axis overlaps it', () => {
+    for (const cameraMode of ['perspective', 'orthographic']) {
+        const { controller, camera, entries, commits } = setup({ cameraMode });
+        if (cameraMode === 'orthographic') {
+            camera.position.set(12, 50, -4);
+            camera.up.set(0, 0, -1);
+            camera.lookAt(controller.group.position);
+            camera.updateMatrixWorld();
+            controller.update();
+        }
+        const position = controller.group.position.clone().project(camera);
+        const event = { clientX: (position.x + 1) * 400, clientY: (1 - position.y) * 300,
+            pointerId: 4, button: 0, preventDefault() {}, stopImmediatePropagation() {} };
+        const before = entries[0].object.position.clone();
+        controller.pointerDown(event);
+        assert.equal(controller.active?.mode, 'translate');
+        assert.equal(controller.active?.axis, 'XYZ');
+        controller.pointerMove({ ...event, clientX: event.clientX + 30 });
+        assert.ok(entries[0].object.position.distanceTo(before) > 0);
+        controller.pointerUp(event);
+        assert.equal(commits.length, 1);
+        assert.deepEqual(commits[0][0].transform.scale, [1, 1, 1]);
+
+        controller.configure('scale', false, 'world');
+        assert.ok(controller.group.children.some(child => child.userData.mode === 'scale' && child.userData.axis === 'XYZ'));
+        controller.dispose();
+    }
+});
+
 test('precision is incremental and Ctrl snapping applies to mouse previews', () => {
     const { controller, entries, key } = setup(); controller.begin('translate', { clientX: 400, clientY: 300 }); key('x');
     const event = { clientX: 440, clientY: 300, preventDefault() {}, stopImmediatePropagation() {} };

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { coordinateNumber, identity, normalizeViews, EditSession, structural, MapPlacement, validateViews } from '../../frontend/js/domain.js';
 import { editSnapshot, restoreEditSnapshot } from '../../frontend/js/drafts.js';
-import { transformNumber, vectorFields } from '../../frontend/js/edit.js';
+import { displayTransformNumber, vectorFields } from '../../frontend/js/edit.js';
 
 test('six decimal rounding is symmetric, idempotent and removes negative zero', () => {
     for (const [input, expected] of [[-39.87337476309253, -39.873375], [-5.448241995756676e-7, -.000001],
@@ -11,21 +11,24 @@ test('six decimal rounding is symmetric, idempotent and removes negative zero', 
         assert.equal(coordinateNumber(input), expected);
         assert.equal(coordinateNumber(coordinateNumber(input)), expected);
         assert.equal(Object.is(coordinateNumber(input), -0), false);
-        assert.equal(transformNumber(input), expected);
     }
     assert.equal(coordinateNumber('1.23456789'), '1.23456789');
     assert.ok(Number.isNaN(coordinateNumber(NaN)));
     assert.equal(coordinateNumber(Infinity), Infinity);
 });
 
-test('placement inputs and inspector values use six decimals without padding', () => {
+test('placement fields display millimeter precision while the placement retains six decimals', () => {
     const transform = { position: [1.23456789, -.0000004, 7], rotation: [45.123456789, 0, -1.23456789], scale: [1.00000049, .123456789, -1] };
     const placement = new MapPlacement(transform).toJSON();
     assert.deepEqual(placement, { position: [1.234568, 0, 7], rotation: [45.123457, 0, -1.234568], scale: [1, .123457, -1] });
     const html = vectorFields(transform);
-    assert.match(html, /value="1\.234568"/);
+    assert.match(html, /value="1\.235"/);
+    assert.match(html, /value="45\.123"/);
+    assert.match(html, /value="0\.123"/);
     assert.match(html, /value="7"/);
-    assert.doesNotMatch(html, /1\.23456789|value="-0"/);
+    assert.doesNotMatch(html, /value="-?\d+\.\d{4,}|value="-0"/);
+    assert.equal(displayTransformNumber(-1.2345), -1.235);
+    assert.equal(displayTransformNumber(-.00049), 0);
     assert.throws(() => new MapPlacement({ ...identity(), position: [100000.0000001, 0, 0] }), /invalidTransform/);
 });
 

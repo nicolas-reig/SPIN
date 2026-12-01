@@ -6,7 +6,7 @@ import {
 } from './api.js';
 import {
     EditSession,
-    identity,
+    identity, coordinateNumber,
     STATUSES,
     normalizeStatus, validTransform, normalizeTransform, focusPlacement
 } from './domain.js';
@@ -26,7 +26,7 @@ import { installSelects, closeMenus } from './select.js';
 import { cameraMode, viewMode } from './camera.js';
 import { CameraControls } from './camera-controls.js';
 import { PanelMotion, inspectorContext } from './panel-motion.js';
-import { editHelp, transformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
+import { editHelp, displayTransformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
 import { icon } from './icons.js';
 import { colorMode, onColorModeChange } from './colors.js';
 import { safeUrl, documentUrl, opensInBrowser } from './domain.js';
@@ -40,6 +40,7 @@ import { rememberedSignature, rememberSignature } from './signature.js';
 import { groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
 import { adaptiveExhibitName, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
+import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
 let noteEditor = null;
 installSelects();
 installControlMotion();
@@ -1651,10 +1652,10 @@ function renderEditInspector() {
     const content = `
         ${wholePlacement}
         <div class="field"><label for="ex-floor">${esc(t('floor'))}</label><select id="ex-floor" name="floorId" ${editHelp('floorAssignmentHint')}>${options([['', t('noFloor')], ...data().floors.map(item => [item.id, item.names[lang()]])], record.floorId || '')}</select></div>
-        <div class="instance-heading row between"><h3>${esc(t('modelInstances'))}</h3><details class="hardware-picker"><summary class="icon-button" aria-label="${esc(t('addModel'))}" ${editHelp('addHardwareHint')}>${icon('plus')}</summary><div class="popover">${hardware.map(asset => `<button type="button" data-add-hardware="${esc(asset.id)}" ${editHelp('addHardwareHint')}>${esc(asset.name)}</button>`).join('') || `<p class="small muted">${esc(t('noHardware'))}</p>`}</div></details></div>
+        <div class="instance-heading row between"><h3>${esc(t('modelInstances'))}</h3><details class="hardware-picker"><summary class="icon-button" aria-label="${esc(t('addModel'))}" ${editHelp('addHardwareHint')}>${icon('plus')}</summary><div class="popover hardware-library-menu" data-hardware-library="${esc(snapshot.datasetKey)}">${hardware.map(asset => `<button type="button" data-add-hardware="${esc(asset.id)}" ${editHelp('addHardwareHint')}>${hardwareThumbnail(hardwarePreviewUrl(asset))}<span>${esc(asset.name)}</span></button>`).join('') || `<p class="small muted">${esc(t('noHardware'))}</p>`}</div></details></div>
         <div id="instance-list">${record.models.map((_, index) => hardwareParameters(record, index, data().assets, index, {
             selected: hardwareSelected(record.id, index, editSelection, hardwareSelection),
-            expanded: record.models.length === 1 || hardwareSelection.length === 1 && hardwareSelection.some(entry => entry.exhibitId === record.id && entry.instanceIndex === index), editable: true
+            expanded: record.models.length === 1 || hardwareSelection.length === 1 && hardwareSelection.some(entry => entry.exhibitId === record.id && entry.instanceIndex === index), editable: true, library: snapshot.datasetKey
         })).join('')}</div>
         ${viewPresets(record)}`;
     $('#structure-slot').innerHTML = `<form id="structure-form" novalidate>${content}<div class="error" id="structure-error" role="alert" hidden></div></form>`;
@@ -1914,7 +1915,7 @@ async function applyEditorField(input) {
         return;
     }
     if (input.hasAttribute('data-selection-delta')) {
-        const value = transformNumber(Number(input.value));
+        const value = coordinateNumber(input.valueAsNumber);
         const neutral = input.dataset.vector === 'scale' ? 1 : 0;
         if (value === neutral) { input.value = neutral; return; }
         let preview;
@@ -1935,12 +1936,14 @@ async function applyEditorField(input) {
         let preview;
         try {
             if (!map) throw Error('mapUnavailable');
-            const value = transformNumber(Number(input.value));
-            input.value = value;
+            const value = coordinateNumber(input.valueAsNumber);
+            const key = input.dataset.vector, axis = Number(input.dataset.axis);
+            const current = inspectorFieldTransform(input)?.[key][axis];
+            if (current != null && value === displayTransformNumber(current)) return;
             preview = map.beginExhibitPlacement(record.id);
-            const changes = map.previewExhibitPlacement(preview, input.dataset.vector, Number(input.dataset.axis), value);
+            const changes = map.previewExhibitPlacement(preview, key, axis, value);
             commitTransforms(changes);
-            input.value = map.exhibitPlacement(record.id)?.[input.dataset.vector][Number(input.dataset.axis)] ?? value;
+            input.value = displayTransformNumber(map.exhibitPlacement(record.id)?.[key][axis] ?? value);
             if ($('#structure-error')) $('#structure-error').hidden = true;
         } catch (error) {
             if (preview) map.restoreSelectionField(preview);
@@ -1950,11 +1953,12 @@ async function applyEditorField(input) {
     }
     if (input.dataset.vector) {
         map?.cancelTransform();
-        const value = transformNumber(Number(input.value));
-        input.value = value;
+        const value = coordinateNumber(input.valueAsNumber);
         const [entry] = fieldTargets(input);
         const key = input.dataset.vector, axis = Number(input.dataset.axis);
-        if (!entry || value === entry.transform[key][axis]) return;
+        if (!entry) return;
+        input.value = displayTransformNumber(value);
+        if (value === displayTransformNumber(entry.transform[key][axis])) return;
         const transform = structuredClone(entry.transform);
         transform[key][axis] = value;
         try {
@@ -1968,7 +1972,7 @@ async function applyEditorField(input) {
                 if (!await preparePlacement(next, entry.instanceIndex)) return;
                 change.transform = next.models[entry.instanceIndex].transform;
             }
-            input.value = transformNumber(change.transform[key][axis]);
+            input.value = displayTransformNumber(change.transform[key][axis]);
             commitTransforms([change]);
             if ($('#structure-error')) $('#structure-error').hidden = true;
         } catch (error) { structureError(error.message, input); }
@@ -1997,11 +2001,12 @@ async function applyEditorField(input) {
         }
         const reset = isFloor && selected === record.id && Boolean(next.floorId) && next.floorId !== floorId;
         if (reset) floorId = next.floorId;
-        applyEdit(state => {
+        const changed = applyEdit(state => {
             const target = state.exhibits.find(item => item.id === record.id);
             if (isFloor) { target.floorId = next.floorId; target.transform = next.transform; }
             else target.models[index] = next.models[index];
         }, { reset });
+        if (changed && !isFloor) recordHardwareChoice(snapshot.datasetKey, next.models[index].model);
         updateTransformFields();
     } catch (error) {
         syncSelect(previous);
@@ -2023,7 +2028,7 @@ function updateTransformFields(preview = null, { groupsOnly = false } = {}) {
         }
         if (input === document.activeElement) return;
         const value = placement?.[input.dataset.vector][Number(input.dataset.axis)];
-        input.value = value == null ? '' : transformNumber(value);
+        input.value = value == null ? '' : displayTransformNumber(value);
     });
     updateNumberFills($('#inspector'));
 }
@@ -2078,8 +2083,8 @@ numberDrag = installNumberDrag($('#inspector'), {
             let value = (key === 'scale' ? 1 : 0) + drag.delta;
             if (snap || event.ctrlKey) value = Math.round(value / step) * step;
             value = Math.max(-limit, Math.min(limit, value));
-            drag.input.value = transformNumber(value);
-            if (transformNumber(value) === (key === 'scale' ? 1 : 0)) {
+            drag.input.value = displayTransformNumber(value);
+            if (coordinateNumber(value) === (key === 'scale' ? 1 : 0)) {
                 map.restoreSelectionField(drag.selectionPreview);
                 drag.changes = null; drag.error = null;
                 return;
@@ -2234,7 +2239,7 @@ function cancelCreation() {
     changed();
 }
 
-function addHardware(model) {
+async function addHardware(model) {
     const record = exhibit();
     if (!record || !edit || editSave?.saving) return;
     if (!data().assets.some(asset => asset.id === model && asset.kind === 'hardware')) return;
@@ -2244,7 +2249,8 @@ function addHardware(model) {
     const transform = identity();
     const previous = record.models[activeInstance];
     transform.position = previous ? [previous.transform.position[0] + 1.5, previous.transform.position[1], previous.transform.position[2]] : map?.placementPosition(record.transform) || [0, 0, 0];
-    return appendHardware(record, { model, transform }, 'combined');
+    const library = snapshot.datasetKey;
+    if (await appendHardware(record, { model, transform }, 'combined')) recordHardwareChoice(library, model);
 }
 
 async function appendHardware(record, instance, tool = gizmo) {
@@ -2255,7 +2261,7 @@ async function appendHardware(record, instance, tool = gizmo) {
     activeInstance = index;
     hardwareSelection = [{ exhibitId: record.id, instanceIndex: index }];
     gizmo = tool;
-    applyEdit(state => state.exhibits.find(item => item.id === record.id).models.push(instance), { rebuild: true });
+    return applyEdit(state => state.exhibits.find(item => item.id === record.id).models.push(instance), { rebuild: true });
 }
 
 function renameHardware(id, index) {
@@ -2556,9 +2562,9 @@ function conflictValue(value) {
         t('modelInstances') + ': ' + record.models.length + ' · ' + t('notes') + ': ' + record.notes.length + ' · ' + t('documentation') + ': ' + record.links.length).join('\n\n');
     if (Array.isArray(value)) return value.map(instance =>
         (data().assets.find(asset => asset.id === instance.model)?.name || instance.model) + '\n' +
-        ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + instance.transform[key].map(transformNumber).join(', ')).join('\n')
+        ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + instance.transform[key].map(displayTransformNumber).join(', ')).join('\n')
     ).join('\n\n');
-    if (value.position && value.rotation && value.scale) return ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + value[key].map(transformNumber).join(', ')).join('\n');
+    if (value.position && value.rotation && value.scale) return ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + value[key].map(displayTransformNumber).join(', ')).join('\n');
     if (value.position && value.target) return t('savedView');
     return value.name || value.id || t('savedView');
 }
@@ -2909,7 +2915,7 @@ document.addEventListener('keydown', async event => {
         const input = event.target;
         if (event.key === 'Escape') {
             const value = input.hasAttribute('data-selection-delta') ? input.dataset.vector === 'scale' ? 1 : 0 : inspectorFieldTransform(input)?.[input.dataset.vector][Number(input.dataset.axis)];
-            input.value = value == null ? '' : transformNumber(value);
+            input.value = value == null ? '' : displayTransformNumber(value);
         } else {
             await applyEditorField(input);
             if (!input.checkValidity() || !input.value.trim()) return;

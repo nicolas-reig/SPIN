@@ -482,7 +482,11 @@ export class MapView {
         reset = false, selection = selected ? [selected] : [], hardwareSelection = [], savedExhibits = data.exhibits, walls = null
     } = {}) {
         this.cancelTransform();
-        if (this.data?.assets !== data.assets) this.assetRevisions = new Map(data.assets.map(asset => [asset.id, asset.revision]));
+        if (this.assetList !== data.assets) {
+            this.assetList = data.assets;
+            this.assetsById = new Map();
+            for (const asset of data.assets) if (!this.assetsById.has(asset.id)) this.assetsById.set(asset.id, asset);
+        }
         this.data = data;
         this.savedExhibits = savedExhibits;
         this.selected = selected;
@@ -498,15 +502,18 @@ export class MapView {
             return;
         }
         const exhibits = data.exhibits.filter(e => e.floorId === floorId);
-        const { walls: storedWalls, wallsRevision, wallsInvalid, ...floorGeometry } = floor;
-        const floorWalls = walls ?? storedWalls ?? [];
-        const key = JSON.stringify([floorGeometry, data.assets, exhibits.map(e => [e.id, e.models.map(instance => instance.model)])]);
+        const assets = this.assetsById;
+        const floorWalls = walls ?? floor.walls ?? [];
+        const modelKey = id => [id, assets.get(id)?.url, assets.get(id)?.revision];
+        const key = JSON.stringify([data.datasetKey, floor.id, floor.transform, modelKey(floor.modelId),
+            exhibits.map(exhibit => [exhibit.id, exhibit.models.map(instance => modelKey(instance.model))])]);
         if (key === this.installedKey) {
             // An undo may return to the installed layout while another layout is
             // still loading. Invalidate that load before reusing this scene.
             this.generation++;
             this.key = key;
-            for (const exhibit of data.exhibits) {
+            this.floor = floor;
+            for (const exhibit of exhibits) {
                 const object = this.objects.get(exhibit.id);
                 if (!object) continue;
                 object.userData.status = exhibit.status;
@@ -529,8 +536,6 @@ export class MapView {
         applyTransform(next, floor.transform);
         const objects = new Map();
         const templates = new Map();
-        const assets = new Map();
-        for (const asset of data.assets) if (!assets.has(asset.id)) assets.set(asset.id, asset);
         const failures = new Set();
         const loadModel = async (asset, material) => {
             if (asset && failures.has(asset.id)) return null;
@@ -542,15 +547,14 @@ export class MapView {
             }
         };
         try {
-            const building = await loadModel(assets.get(floor.modelId), this.materials.floor);
-            if (building) {
-                building.userData.floor = true;
-                next.add(building);
-            }
-            if (generation !== this.generation) {
-                dispose(next, this.sharedMaterials);
-                return;
-            }
+            const modelJobs = new Map([[floor.modelId, [{
+                asset: assets.get(floor.modelId),
+                material: this.materials.floor,
+                attach: model => {
+                    model.userData.floor = true;
+                    next.add(model);
+                }
+            }]]]);
             for (const exhibit of exhibits) {
                 if (!exhibit.models.length) continue;
                 const group = new THREE.Group();
@@ -558,25 +562,40 @@ export class MapView {
                 group.userData.exhibitPlacement = true;
                 group.userData.status = exhibit.status;
                 applyTransform(group, exhibit.transform);
-                next.add(group);
                 for (const [index, instance] of exhibit.models.entries()) {
                     const holder = new THREE.Group();
                     holder.userData.exhibitId = exhibit.id;
                     holder.userData.instanceIndex = index;
                     applyTransform(holder, instance.transform);
                     group.add(holder);
-                    const model = await loadModel(assets.get(instance.model), this.exhibitMaterial(exhibit.status));
-                    if (model) {
-                        holder.userData.placementCenter = geometryCenter(model).toArray();
-                        holder.add(model);
-                    }
-                    if (generation !== this.generation) {
-                        dispose(next, this.sharedMaterials);
-                        return;
-                    }
+                    if (!modelJobs.has(instance.model)) modelJobs.set(instance.model, []);
+                    modelJobs.get(instance.model).push({
+                        asset: assets.get(instance.model),
+                        material: this.exhibitMaterial(exhibit.status),
+                        attach: model => {
+                            try { holder.userData.placementCenter = geometryCenter(model).toArray(); }
+                            finally { holder.add(model); }
+                        }
+                    });
                 }
                 objects.set(exhibit.id, group);
             }
+            // Overlap independent transfers. One worker owns all uses of a model
+            // so shared geometry is still prepared once and attached in place.
+            const batches = modelJobs.values();
+            const worker = async () => {
+                for (const batch of batches) {
+                    for (const { asset, material, attach } of batch) {
+                        if (generation !== this.generation) return;
+                        const model = await loadModel(asset, material);
+                        if (model) attach(model);
+                    }
+                }
+            };
+            const results = await Promise.allSettled(Array.from({ length: Math.min(3, modelJobs.size) }, worker));
+            for (const group of objects.values()) next.add(group);
+            const failure = results.find(result => result.status === 'rejected');
+            if (failure) throw failure.reason;
             if (generation !== this.generation) {
                 dispose(next, this.sharedMaterials);
                 return;
@@ -866,7 +885,7 @@ export class MapView {
         const savedPlacement = focusPlacement(saved);
         if (saved?.focusDirection && savedPlacement === placement) return saved.focusDirection;
         const models = [this.floor.modelId, ...record.models.map(instance => instance.model)];
-        const key = JSON.stringify([this.data.datasetKey, placement, models.map(id => this.assetRevisions.get(id))]);
+        const key = JSON.stringify([this.data.datasetKey, placement, models.map(id => this.assetsById.get(id)?.revision)]);
         const cached = this.focusDirections.get(record.id);
         if (cached?.key === key) return cached.direction;
         // In edit mode a draft can change many times before the signed save.

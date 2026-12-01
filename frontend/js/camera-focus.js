@@ -117,7 +117,11 @@ function visibility(geometry, candidate, occluders, budget) {
         while (cumulative < weight && index < weighted.length - 1) cumulative += weighted[++index].weight;
         const delta = weighted[index].sample.point.clone().sub(origin);
         ray.set(origin, delta.clone().normalize()); ray.far = Math.max(0, delta.length() - epsilon);
-        hits.length = 0; ray.intersectObjects(occluders, true, hits);
+        hits.length = 0;
+        for (const object of occluders) {
+            ray.intersectObject(object, true, hits);
+            if (hits.length) break;
+        }
         if (!hits.length) visible++;
     }
     return visible / budget;
@@ -157,6 +161,9 @@ export function nextBestView(geometry, { aspect = 1, direction = new Vector3(.65
     }
     let best = finalists[0], score = -Infinity;
     for (const candidate of finalists) {
+        // The visibility multiplier is bounded, so lower-ranked views can
+        // be skipped once even their best possible score cannot improve it.
+        if (Math.max(candidate.score, .2 * candidate.score) <= score) break;
         const value = candidate.score * (.2 + .8 * visibility(geometry, candidate, occluders, 18));
         if (value > score) { best = candidate; score = value; }
     }

@@ -160,12 +160,14 @@ final class Store
         return $path;
     }
 
-    private function readJson(string $path): array
+    private function readJson(string $path, ?string &$raw = null): array
     {
         if (is_link($path)) throw new ApiError('invalidPath');
+        $raw = null;
         if (!is_file($path)) return [];
         $body = file_get_contents($path);
         if ($body === false) throw new ApiError('storage', 503);
+        $raw = $body;
         try {
             $data = self::decodeJson($body);
         } catch (JsonException) {
@@ -321,8 +323,12 @@ final class Store
     private static function focusKey(?string $floor, array $transform, array $models, array $assetRevisions): ?string
     {
         if ($floor === null || !$models) return null;
-        $hardware = array_map(fn($item) => [$item, $assetRevisions[$item['model']] ?? null], $models);
-        return hash('sha256', json_encode([1, $floor, $assetRevisions['Floors/' . $floor . '/model.glb'] ?? null, $transform, $hardware], JSON_THROW_ON_ERROR));
+        // Keep the on-disk focus key compatible with existing exhibit files.
+        $focusRevision = static fn(?string $revision): ?string => $revision === null ? null :
+            implode(':', array_slice(explode(':', $revision), 0, 2));
+        $hardware = array_map(fn($item) => [$item, $focusRevision($assetRevisions[$item['model']] ?? null)], $models);
+        return hash('sha256', json_encode([1, $floor, $focusRevision($assetRevisions['Floors/' . $floor . '/model.glb'] ?? null),
+            $transform, $hardware], JSON_THROW_ON_ERROR));
     }
 
     private static function focusDirection(mixed $direction): ?array
@@ -379,7 +385,7 @@ final class Store
         return array_values($folders);
     }
 
-    private function modelFiles(): array
+    private function modelFiles(array $floorIds): array
     {
         $files = [];
         $hardware = $this->path($this->assets, 'HardwareModels');
@@ -399,7 +405,7 @@ final class Store
                 }
             }
         }
-        foreach ($this->floorDirectories() as $id) {
+        foreach ($floorIds as $id) {
             $file = 'Floors/' . $id . '/model.glb';
             if (is_file($this->path($this->assets, $file))) {
                 $files[] = $file;
@@ -414,18 +420,24 @@ final class Store
         return $this->lock(fn() => $this->readSnapshot());
     }
 
-    private function readSnapshot(): array
+    // Mutation preflight can skip content that is irrelevant to its revision checks.
+    private function readSnapshot(?array $contentIds = null): array
     {
-        $modelFiles = $this->modelFiles();
+        $floorIds = $this->floorDirectories();
+        $modelFiles = $this->modelFiles($floorIds);
+        $datasetKey = hash('sha256', $this->assets . "\n" . $this->exhibits);
         $assets = [];
         $assetRevisions = [];
         foreach ($modelFiles as $file) {
             $path = $this->path($this->assets, $file);
-            $assetRevisions[$file] = filesize($path) . ':' . filemtime($path);
+            $stat = @stat($path);
+            if (!$stat) throw new ApiError('storage', 503);
+            $assetRevisions[$file] = self::modelRevision($stat);
             $assets[] = [
                 'id' => $file,
                 'name' => pathinfo($file, PATHINFO_FILENAME),
-                'url' => 'api.php?action=asset&kind=model&id=' . rawurlencode($file),
+                'url' => 'api.php?action=asset&kind=model&id=' . rawurlencode($file) .
+                    '&v=' . self::modelVersion($datasetKey, $assetRevisions[$file]),
                 'kind' => str_starts_with($file, 'Floors/') ? 'floor' : 'hardware',
                 'file' => $file,
                 'revision' => $assetRevisions[$file]
@@ -434,7 +446,7 @@ final class Store
         $labels = $this->floorNames();
         $floors = [];
         $structureParts = [hash('sha256', json_encode($labels))];
-        foreach ($this->floorDirectories() as $id) {
+        foreach ($floorIds as $id) {
             $entry = $labels[$id] ?? [];
             $entry = is_array($entry) ? $entry : ['de' => $entry, 'en' => $entry];
             $wallData = Walls::read($this->path($this->assets, 'Floors/' . $id . '/walls.svg'));
@@ -445,7 +457,7 @@ final class Store
                     'en' => is_string($entry['en'] ?? null) && trim($entry['en']) !== '' ? $entry['en'] : $id
                 ],
                 'order' => (int)$id,
-                'modelId' => in_array('Floors/' . $id . '/model.glb', $modelFiles, true) ? 'Floors/' . $id . '/model.glb' : null,
+                'modelId' => isset($assetRevisions['Floors/' . $id . '/model.glb']) ? 'Floors/' . $id . '/model.glb' : null,
                 'transform' => self::identity(),
                 'views' => (object)self::readViews($entry['views'] ?? []),
                 'lastEditedBy' => is_string($entry['lastEditedBy'] ?? null) ? $entry['lastEditedBy'] : '',
@@ -453,20 +465,18 @@ final class Store
             ];
             $structureParts[] = 'floor:' . $id . ':' . ($wallData['wallsRevision'] ?? '');
         }
-        $floorIds = array_column($floors, 'id');
         $exhibits = [];
         $contentParts = [];
         foreach ($this->exhibitDirectories() as $id) {
             $path = $this->path($this->exhibits, $id . '/.exhibit.json');
-            $raw = is_file($path) ? file_get_contents($path) : '';
-            $meta = $this->readJson($path);
+            $meta = $this->readJson($path, $raw);
             $assignedFloor = isset($meta['floor']) ? (string)$meta['floor'] : null;
             $floorId = in_array($assignedFloor, $floorIds, true) ? $assignedFloor : null;
             $models = [];
             foreach (is_array($meta['models'] ?? null) ? $meta['models'] : [] as $instance) {
                 if (
                     is_array($instance) && is_string($instance['model'] ?? null) &&
-                    in_array($instance['model'], $modelFiles, true) &&
+                    isset($assetRevisions[$instance['model']]) &&
                     str_starts_with($instance['model'], 'HardwareModels/')
                 ) {
                     try {
@@ -485,8 +495,8 @@ final class Store
                     }
                 }
             }
-            $content = $this->human->read($id);
-            $revision = hash('sha256', $raw ?: '');
+            $content = $contentIds === null || in_array($id, $contentIds, true) ? $this->human->read($id) : [];
+            $revision = hash('sha256', $raw ?? '');
             $transform = self::readTransform($meta['transform'] ?? null);
             $focus = $meta['automaticFocus'] ?? null;
             $focusKey = isset($focus['placement']) ? self::focusKey($floorId, $transform, $models, $assetRevisions) : null;
@@ -507,14 +517,14 @@ final class Store
                 ...$content
             ];
             $structureParts[] = 'exhibit:' . $id . ':' . $revision;
-            $contentParts[] = $id . ':' . $content['contentTag'];
+            if ($content) $contentParts[] = $id . ':' . $content['contentTag'];
         }
         foreach ($assetRevisions as $file => $revision) {
             $structureParts[] = $file . ':' . $revision;
         }
         $structureRevision = hash('sha256', implode("\n", $structureParts));
         return [
-            'datasetKey' => hash('sha256', $this->assets . "\n" . $this->exhibits),
+            'datasetKey' => $datasetKey,
             'revision' => hash('sha256', $structureRevision . implode("\n", $contentParts)),
             'structureRevision' => $structureRevision,
             'floors' => $floors,
@@ -585,7 +595,8 @@ final class Store
         $operations = [];
         $seen = [];
         $joined = [];
-        $names = array_column($snapshot['exhibits'], 'name', 'id');
+        $exhibits = array_column($snapshot['exhibits'], null, 'id');
+        $names = array_column($exhibits, 'name', 'id');
         foreach ($changes as $change) {
             $kind = $change['kind'] ?? '';
             $op = $change['op'] ?? '';
@@ -611,7 +622,7 @@ final class Store
                 throw new ApiError('invalidInput');
             }
             $seen[$kind . ':' . $id] = true;
-            $old = current(array_filter($snapshot[$kind], fn($item) => $item['id'] === $id)) ?: null;
+            $old = $exhibits[$id] ?? null;
             if ($old && ($change['baseRevision'] ?? null) !== $old['revision']) {
                 throw new ApiError('conflict', 409);
             }
@@ -619,7 +630,7 @@ final class Store
                 if (!$old) {
                     throw new ApiError('invalidInput');
                 }
-                if (($change['contentTag'] ?? null) !== $old['contentTag']) {
+                if (($change['contentTag'] ?? null) !== $this->human->read($id)['contentTag']) {
                     throw new ApiError('conflict', 409);
                 }
                 $operations[] = ['deleteExhibit', $id];
@@ -633,16 +644,16 @@ final class Store
             $name = self::exhibitId($record['name'] ?? null);
             $sources = $change['joins'] ?? [];
             if (!is_array($sources) || !array_is_list($sources) || count($sources) > 299) throw new ApiError('invalidInput');
-            if ($sources && $old && ($change['contentTag'] ?? null) !== $old['contentTag']) throw new ApiError('conflict', 409);
+            if ($sources && $old && ($change['contentTag'] ?? null) !== $this->human->read($id)['contentTag']) throw new ApiError('conflict', 409);
             $sourcePaths = [];
             foreach ($sources as $source) {
                 if (!is_array($source)) throw new ApiError('invalidInput');
                 $sourceId = self::exhibitId($source['id'] ?? null);
                 if ($sourceId !== $source['id']) throw new ApiError('invalidInput');
                 if ($sourceId === $id || isset($joined[$sourceId])) throw new ApiError('invalidInput');
-                $current = current(array_filter($snapshot['exhibits'], fn($item) => $item['id'] === $sourceId)) ?: null;
+                $current = $exhibits[$sourceId] ?? null;
                 if (!$current || ($source['baseRevision'] ?? null) !== $current['revision'] ||
-                    ($source['contentTag'] ?? null) !== $current['contentTag']) throw new ApiError('conflict', 409);
+                    ($source['contentTag'] ?? null) !== $this->human->read($sourceId)['contentTag']) throw new ApiError('conflict', 409);
                 $joined[$sourceId] = $id;
                 $sourcePaths[] = $this->path($this->exhibits, $sourceId);
             }
@@ -715,12 +726,13 @@ final class Store
             return ['saved' => true, 'requestId' => $payload['requestId'], 'snapshot' => $this->snapshot()];
         }
         $result = $this->lock(function () use ($payload, $action, $signature, $uploads) {
-            $snapshot = $this->snapshot();
             if ($action === 'structure') {
-                $this->structure($payload, $snapshot, $signature);
+                $this->structure($payload, $this->readSnapshot([]), $signature);
             } else {
                 $id = self::exhibitId($payload['exhibitId'] ?? null);
-                $record = current(array_filter($snapshot['exhibits'], fn($item) => $item['id'] === $id)) ?: null;
+                $contentIds = in_array($action, ['status', 'note'], true) ? [] : [$id];
+                $records = array_column($this->readSnapshot($contentIds)['exhibits'], null, 'id');
+                $record = $records[$id] ?? null;
                 if (!$record) {
                     throw new ApiError('notFound', 404);
                 }
@@ -764,7 +776,7 @@ final class Store
         if ($requests->wasApplied($requestId, $fingerprint)) {
             return ['saved' => true, 'requestId' => $requestId, 'snapshot' => $this->snapshot()];
         }
-        $records = array_column($this->snapshot()['exhibits'], null, 'id');
+        $records = array_column($this->readSnapshot($action === 'note' ? [] : $ids)['exhibits'], null, 'id');
         foreach ($targets as $index => $target) {
             $id = $ids[$index];
             try {
@@ -881,43 +893,64 @@ final class Store
         $this->writeJson($path, $meta);
     }
 
-    public static function validateGlb(string $bytes): void
+    private static function modelRevision(array $stat): string
     {
-        if (strlen($bytes) < 20 || substr($bytes, 0, 4) !== 'glTF') {
-            throw new ApiError('invalidModel');
+        return implode(':', [$stat['size'], $stat['mtime'], $stat['ctime'], $stat['ino']]);
+    }
+
+    private static function modelVersion(string $datasetKey, string $revision): string
+    {
+        return hash('sha256', $datasetKey . ':' . $revision);
+    }
+
+    public function openModel(string $id): array
+    {
+        if (!in_array($id, $this->modelFiles($this->floorDirectories()), true)) {
+            throw new ApiError('notFound', 404);
         }
-        $header = unpack('Vversion/Vlength/VjsonLength/Vtype', substr($bytes, 4, 16));
-        if ($header['version'] !== 2 || $header['length'] !== strlen($bytes) ||
-            $header['type'] !== 0x4e4f534a || $header['jsonLength'] > strlen($bytes) - 20) {
-            throw new ApiError('invalidModel');
-        }
-        $json = json_decode(substr($bytes, 20, $header['jsonLength']), true);
-        if (!is_array($json) || ($json['asset']['version'] ?? null) !== '2.0' ||
-            empty($json['meshes']) || !empty($json['extensionsRequired'])) {
-            throw new ApiError('invalidModel');
-        }
-        foreach (array_merge($json['buffers'] ?? [], $json['images'] ?? []) as $item) {
-            if (isset($item['uri'])) {
-                throw new ApiError('externalModelResource');
+        $path = $this->path($this->assets, $id);
+        $stream = @fopen($path, 'rb');
+        if (!$stream) throw new ApiError('storage', 503);
+        try {
+            $stat = fstat($stream);
+            if (!$stat) throw new ApiError('storage', 503);
+            $size = $stat['size'];
+            $prefix = fread($stream, 20);
+            if ($prefix === false || strlen($prefix) !== 20 || substr($prefix, 0, 4) !== 'glTF') {
+                throw new ApiError('invalidModel');
             }
+            $header = unpack('Vversion/Vlength/VjsonLength/Vtype', substr($prefix, 4));
+            if ($header['version'] !== 2 || $header['length'] !== $size ||
+                $header['type'] !== 0x4e4f534a || $header['jsonLength'] < 1 || $header['jsonLength'] > $size - 20) {
+                throw new ApiError('invalidModel');
+            }
+            $body = stream_get_contents($stream, $header['jsonLength']);
+            if ($body === false || strlen($body) !== $header['jsonLength']) throw new ApiError('invalidModel');
+            $json = json_decode($body, true);
+            if (!is_array($json) || ($json['asset']['version'] ?? null) !== '2.0' ||
+                empty($json['meshes']) || !empty($json['extensionsRequired'])) {
+                throw new ApiError('invalidModel');
+            }
+            foreach (array_merge($json['buffers'] ?? [], $json['images'] ?? []) as $item) {
+                if (isset($item['uri'])) throw new ApiError('externalModelResource');
+            }
+            if (!rewind($stream)) throw new ApiError('storage', 503);
+            $datasetKey = hash('sha256', $this->assets . "\n" . $this->exhibits);
+            return ['stream' => $stream, 'path' => $path, 'mime' => 'model/gltf-binary',
+                'version' => self::modelVersion($datasetKey, self::modelRevision($stat))];
+        } catch (Throwable $e) {
+            fclose($stream);
+            throw $e;
         }
     }
 
     public function asset(string $kind, string $id): array
     {
-        if ($kind === 'image') {
-            return $this->human->photo(self::text($id));
-        }
-        if ($kind !== 'model' || !in_array($id, $this->modelFiles(), true)) {
-            throw new ApiError('notFound', 404);
-        }
-        $path = $this->path($this->assets, $id);
-        $bytes = file_get_contents($path);
-        if ($bytes === false) {
-            throw new ApiError('storage', 503);
-        }
-        self::validateGlb($bytes);
-        return ['path' => $path, 'mime' => 'model/gltf-binary'];
+        if ($kind === 'image') return $this->human->photo(self::text($id));
+        if ($kind !== 'model') throw new ApiError('notFound', 404);
+        $model = $this->openModel($id);
+        fclose($model['stream']);
+        return ['path' => $model['path'], 'mime' => $model['mime']];
     }
 
     public function namedPhoto(string $exhibit, string $name): array

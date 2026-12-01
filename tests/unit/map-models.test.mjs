@@ -335,6 +335,58 @@ test('actual setData loads and smooths a repeated unskinned asset once, with sep
     view.destroy();
 });
 
+test('model transfers overlap in a bounded pool and keep the exhibit order and shared geometry', async () => {
+    const { view } = makeView();
+    const data = dataset(5);
+    data.floors[0].modelId = 'floor-model';
+    for (const id of ['floor-model', 'screen', 'stand', 'case']) data.assets.push({ id, url: '/' + id + '.glb' });
+    data.exhibits[0].models[1].model = 'screen';
+    data.exhibits[1].models[0].model = 'stand';
+    data.exhibits[1].models[1].model = 'case';
+    const started = [];
+    const release = new Map();
+    view.loader.loadAsync = url => new Promise(resolve => {
+        started.push(url);
+        release.set(url, () => resolve({ scene: sourceScene().scene }));
+    });
+    const loading = view.setData(data, 'floor', null);
+    assert.deepEqual(started, ['/floor-model.glb', '/hardware.glb', '/screen.glb']);
+    release.get('/screen.glb')();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(started, ['/floor-model.glb', '/hardware.glb', '/screen.glb', '/stand.glb']);
+    release.get('/stand.glb')();
+    await new Promise(resolve => setImmediate(resolve));
+    release.get('/case.glb')();
+    release.get('/hardware.glb')();
+    release.get('/floor-model.glb')();
+    await loading;
+    assert.equal(view.root.children[0].userData.floor, true);
+    assert.equal(started.filter(url => url === '/hardware.glb').length, 1);
+    const group = view.objects.get('first');
+    assert.deepEqual(group.children.map(holder => holder.userData.instanceIndex), [0, 1, 2]);
+    assert.equal(meshes(group.children[0])[0].geometry, meshes(group.children[2])[0].geometry);
+    view.destroy();
+});
+
+test('changing an unused library asset does not rebuild the floor', async () => {
+    const { view, calls } = makeView();
+    const data = dataset();
+    await view.setData(data, 'floor', null);
+    const root = view.root;
+    const updated = structuredClone(data);
+    updated.assets.push({ id: 'unused', url: '/unused.glb', revision: '2' });
+    updated.floors[0].names = { en: 'Renamed floor', de: 'Neuer Name' };
+    await view.setData(updated, 'floor', null);
+    assert.equal(view.root, root);
+    assert.deepEqual(view.floor.names, updated.floors[0].names);
+    assert.deepEqual(calls, ['/hardware.glb']);
+    updated.assets = updated.assets.map(asset => asset.id === 'hardware' ? { ...asset, url: '/hardware-new.glb' } : asset);
+    await view.setData(updated, 'floor', null);
+    assert.notEqual(view.root, root);
+    assert.deepEqual(calls, ['/hardware.glb', '/hardware-new.glb']);
+    view.destroy();
+});
+
 test('automatic 3D exhibit focus reuses the search across recentering, resizing and unrelated edits', async () => {
     const { view } = makeView();
     const data = dataset();

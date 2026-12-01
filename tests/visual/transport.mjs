@@ -18,10 +18,10 @@ export function responseMime(bytes, pathname) {
   return types[path.extname(pathname)] || 'application/octet-stream';
 }
 
-export async function phpGet(appRoot, query = '', php = 'php') {
+export async function phpGet(appRoot, query = '', php = 'php', ifNoneMatch) {
   const scratch = path.join(path.dirname(appRoot), 'php-tmp');
   await mkdir(scratch, {recursive:true});
-  const {stdout, stderr} = await execute(php, ['-d', `sys_temp_dir=${scratch}`, path.join(here,'php-bridge.php'), path.join(appRoot,'frontend/api.php'), query], {
+  const {stdout, stderr} = await execute(php, ['-d', `sys_temp_dir=${scratch}`, path.join(here,'php-bridge.php'), path.join(appRoot,'frontend/api.php'), query, ...(ifNoneMatch ? [ifNoneMatch] : [])], {
     encoding:'buffer', maxBuffer:256 * 1024 * 1024, timeout:60000, cwd:appRoot
   });
   const message = stderr.toString();
@@ -78,7 +78,7 @@ export async function installTransport(context, appRoot, audit, php = 'php', con
       }
       await control.gate?.beforeResponse(url);
       const response = url.pathname === '/api.php'
-        ? await phpGet(appRoot, url.search.slice(1), php)
+        ? await phpGet(appRoot, url.search.slice(1), php, request.headers()['if-none-match'])
         : await staticGet(appRoot, url.pathname);
       audit.requests.push({pathname:url.pathname, search:url.search, status:response.status, bytes:response.body.length});
       if (response.status >= 400) audit.errors.push(`HTTP ${response.status} ${url.pathname}${url.search}`);

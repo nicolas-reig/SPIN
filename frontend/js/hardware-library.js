@@ -29,10 +29,6 @@ export function rankHardwareChoices(choices, dataset, now = Date.now()) {
         collator.compare(a.name, b.name) || collator.compare(a.id, b.id));
 }
 
-export function hardwarePreviewUrl(asset) {
-    return asset.url + '&revision=' + encodeURIComponent(asset.revision);
-}
-
 export function hardwareThumbnail(url) {
     return `<span class="hardware-thumbnail" data-model-preview="${esc(url)}" aria-hidden="true">${icon('box')}</span>`;
 }

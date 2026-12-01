@@ -71,6 +71,7 @@ export class TransformController {
     clearHandles() {
         this.group.traverse(object => { object.geometry?.dispose(); object.material?.dispose(); });
         this.group.clear();
+        this.combinedCenter = null;
     }
     rebuild() {
         this.clearHandles();
@@ -108,9 +109,15 @@ export class TransformController {
                 add(new THREE.PlaneGeometry(.19, .19), 'translate', plane,
                     axisVector(plane[0]).add(axisVector(plane[1])).multiplyScalar(.29), q, .35);
             }
-            add(new THREE.SphereGeometry(.07, 12, 8), 'translate', 'XYZ');
         }
-        if (combined || this.mode === 'scale') add(new THREE.BoxGeometry(.13, .13, .13), 'scale', 'XYZ');
+        if (combined || this.mode === 'translate') {
+            const center = add(new THREE.SphereGeometry(.07, 12, 8), 'translate', 'XYZ');
+            if (combined) {
+                this.combinedCenter = center;
+                center.renderOrder++;
+            }
+        }
+        if (this.mode === 'scale') add(new THREE.BoxGeometry(.13, .13, .13), 'scale', 'XYZ');
         if (this.mode === 'rotate') {
             this.viewRing = add(new THREE.TorusGeometry(1.08, .014, 8, 96), 'rotate', 'E');
             this.trackball = add(new THREE.SphereGeometry(.16, 16, 12), 'rotate', 'TRACKBALL', null, null, .35);
@@ -176,7 +183,10 @@ export class TransformController {
     pick(event) {
         this.update();
         if (!this.group.visible) return null;
-        return this.ray(event).intersectObjects(this.group.children.filter(child => child.visible), false)[0]?.object.userData;
+        const hits = this.ray(event).intersectObjects(this.group.children.filter(child => child.visible), false);
+        // An end-on axis can cross the center in the top view.
+        const center = this.combinedCenter && hits.find(hit => hit.object === this.combinedCenter);
+        return (center || hits[0])?.object.userData;
     }
     consume(event) { event.preventDefault(); event.stopImmediatePropagation(); }
     pointerDown(event) {

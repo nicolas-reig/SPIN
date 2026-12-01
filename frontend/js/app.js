@@ -40,6 +40,7 @@ import { rememberedSignature, rememberSignature } from './signature.js';
 import { groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
 import { adaptiveExhibitName, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
+import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
 let noteEditor = null;
 installSelects();
 installControlMotion();
@@ -1651,10 +1652,10 @@ function renderEditInspector() {
     const content = `
         ${wholePlacement}
         <div class="field"><label for="ex-floor">${esc(t('floor'))}</label><select id="ex-floor" name="floorId" ${editHelp('floorAssignmentHint')}>${options([['', t('noFloor')], ...data().floors.map(item => [item.id, item.names[lang()]])], record.floorId || '')}</select></div>
-        <div class="instance-heading row between"><h3>${esc(t('modelInstances'))}</h3><details class="hardware-picker"><summary class="icon-button" aria-label="${esc(t('addModel'))}" ${editHelp('addHardwareHint')}>${icon('plus')}</summary><div class="popover">${hardware.map(asset => `<button type="button" data-add-hardware="${esc(asset.id)}" ${editHelp('addHardwareHint')}>${esc(asset.name)}</button>`).join('') || `<p class="small muted">${esc(t('noHardware'))}</p>`}</div></details></div>
+        <div class="instance-heading row between"><h3>${esc(t('modelInstances'))}</h3><details class="hardware-picker"><summary class="icon-button" aria-label="${esc(t('addModel'))}" ${editHelp('addHardwareHint')}>${icon('plus')}</summary><div class="popover hardware-library-menu" data-hardware-library="${esc(snapshot.datasetKey)}">${hardware.map(asset => `<button type="button" data-add-hardware="${esc(asset.id)}" ${editHelp('addHardwareHint')}>${hardwareThumbnail(hardwarePreviewUrl(asset))}<span>${esc(asset.name)}</span></button>`).join('') || `<p class="small muted">${esc(t('noHardware'))}</p>`}</div></details></div>
         <div id="instance-list">${record.models.map((_, index) => hardwareParameters(record, index, data().assets, index, {
             selected: hardwareSelected(record.id, index, editSelection, hardwareSelection),
-            expanded: record.models.length === 1 || hardwareSelection.length === 1 && hardwareSelection.some(entry => entry.exhibitId === record.id && entry.instanceIndex === index), editable: true
+            expanded: record.models.length === 1 || hardwareSelection.length === 1 && hardwareSelection.some(entry => entry.exhibitId === record.id && entry.instanceIndex === index), editable: true, library: snapshot.datasetKey
         })).join('')}</div>
         ${viewPresets(record)}`;
     $('#structure-slot').innerHTML = `<form id="structure-form" novalidate>${content}<div class="error" id="structure-error" role="alert" hidden></div></form>`;
@@ -2000,11 +2001,12 @@ async function applyEditorField(input) {
         }
         const reset = isFloor && selected === record.id && Boolean(next.floorId) && next.floorId !== floorId;
         if (reset) floorId = next.floorId;
-        applyEdit(state => {
+        const changed = applyEdit(state => {
             const target = state.exhibits.find(item => item.id === record.id);
             if (isFloor) { target.floorId = next.floorId; target.transform = next.transform; }
             else target.models[index] = next.models[index];
         }, { reset });
+        if (changed && !isFloor) recordHardwareChoice(snapshot.datasetKey, next.models[index].model);
         updateTransformFields();
     } catch (error) {
         syncSelect(previous);
@@ -2237,7 +2239,7 @@ function cancelCreation() {
     changed();
 }
 
-function addHardware(model) {
+async function addHardware(model) {
     const record = exhibit();
     if (!record || !edit || editSave?.saving) return;
     if (!data().assets.some(asset => asset.id === model && asset.kind === 'hardware')) return;
@@ -2247,7 +2249,8 @@ function addHardware(model) {
     const transform = identity();
     const previous = record.models[activeInstance];
     transform.position = previous ? [previous.transform.position[0] + 1.5, previous.transform.position[1], previous.transform.position[2]] : map?.placementPosition(record.transform) || [0, 0, 0];
-    return appendHardware(record, { model, transform }, 'combined');
+    const library = snapshot.datasetKey;
+    if (await appendHardware(record, { model, transform }, 'combined')) recordHardwareChoice(library, model);
 }
 
 async function appendHardware(record, instance, tool = gizmo) {
@@ -2258,7 +2261,7 @@ async function appendHardware(record, instance, tool = gizmo) {
     activeInstance = index;
     hardwareSelection = [{ exhibitId: record.id, instanceIndex: index }];
     gizmo = tool;
-    applyEdit(state => state.exhibits.find(item => item.id === record.id).models.push(instance), { rebuild: true });
+    return applyEdit(state => state.exhibits.find(item => item.id === record.id).models.push(instance), { rebuild: true });
 }
 
 function renameHardware(id, index) {

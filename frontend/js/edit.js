@@ -1,4 +1,4 @@
-import { identity, structural, EditSession, VIEW_KEYS, coordinateNumber } from './domain.js';
+import { identity, structural, EditSession, VIEW_KEYS } from './domain.js';
 import { escape as esc } from './markdown.js';
 import { t } from './locale.js';
 import { icon } from './icons.js';
@@ -8,7 +8,9 @@ export function editHelp(key) {
     return `title="${text}" aria-description="${text}"`;
 }
 
-export const transformNumber = coordinateNumber;
+export function displayTransformNumber(value) {
+    return Math.sign(value) * Math.round(Math.abs(value) * 1000) / 1000 || 0;
+}
 
 export function vectorFields(transform, attributes = '', scope = 'group', { group = scope === 'group', labels = {}, hints = {}, keys = ['position', 'rotation', 'scale'], disabled = false } = {}) {
     return keys.map(key => {
@@ -19,7 +21,7 @@ export function vectorFields(transform, attributes = '', scope = 'group', { grou
             ${['X', 'Y', 'Z'].map((axis, index) => {
                 const id = `transform-${scope}-${key}-${index}`;
                 const value = transform[key][index];
-                return `<div class="axis-value"><label data-number-drag for="${id}" title="${esc(t('dragValueHint'))}">${axis}</label><input id="${id}" aria-label="${esc(label + ' · ' + axis)}" ${help} type="number" step="any" min="${key === 'scale' ? '-1000' : '-100000'}" max="${key === 'scale' ? '1000' : '100000'}" data-vector="${key}" data-axis="${index}" ${attributes} ${disabled ? 'disabled' : ''} placeholder="${esc(t('mixedValues'))}" value="${value == null ? '' : transformNumber(value)}"></div>`;
+                return `<div class="axis-value"><label data-number-drag for="${id}" title="${esc(t('dragValueHint'))}">${axis}</label><input id="${id}" aria-label="${esc(label + ' · ' + axis)}" ${help} type="number" step="any" min="${key === 'scale' ? '-1000' : '-100000'}" max="${key === 'scale' ? '1000' : '100000'}" data-vector="${key}" data-axis="${index}" ${attributes} ${disabled ? 'disabled' : ''} placeholder="${esc(t('mixedValues'))}" value="${value == null ? '' : displayTransformNumber(value)}"></div>`;
             }).join('')}
         </div></div>`;
     }).join('');

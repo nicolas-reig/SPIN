@@ -6,7 +6,7 @@ import {
 } from './api.js';
 import {
     EditSession,
-    identity,
+    identity, coordinateNumber,
     STATUSES,
     normalizeStatus, validTransform, normalizeTransform, focusPlacement
 } from './domain.js';
@@ -26,7 +26,7 @@ import { installSelects, closeMenus } from './select.js';
 import { cameraMode, viewMode } from './camera.js';
 import { CameraControls } from './camera-controls.js';
 import { PanelMotion, inspectorContext } from './panel-motion.js';
-import { editHelp, transformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
+import { editHelp, displayTransformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
 import { icon } from './icons.js';
 import { colorMode, onColorModeChange } from './colors.js';
 import { safeUrl, documentUrl, opensInBrowser } from './domain.js';
@@ -1914,7 +1914,7 @@ async function applyEditorField(input) {
         return;
     }
     if (input.hasAttribute('data-selection-delta')) {
-        const value = transformNumber(Number(input.value));
+        const value = coordinateNumber(input.valueAsNumber);
         const neutral = input.dataset.vector === 'scale' ? 1 : 0;
         if (value === neutral) { input.value = neutral; return; }
         let preview;
@@ -1935,12 +1935,14 @@ async function applyEditorField(input) {
         let preview;
         try {
             if (!map) throw Error('mapUnavailable');
-            const value = transformNumber(Number(input.value));
-            input.value = value;
+            const value = coordinateNumber(input.valueAsNumber);
+            const key = input.dataset.vector, axis = Number(input.dataset.axis);
+            const current = inspectorFieldTransform(input)?.[key][axis];
+            if (current != null && value === displayTransformNumber(current)) return;
             preview = map.beginExhibitPlacement(record.id);
-            const changes = map.previewExhibitPlacement(preview, input.dataset.vector, Number(input.dataset.axis), value);
+            const changes = map.previewExhibitPlacement(preview, key, axis, value);
             commitTransforms(changes);
-            input.value = map.exhibitPlacement(record.id)?.[input.dataset.vector][Number(input.dataset.axis)] ?? value;
+            input.value = displayTransformNumber(map.exhibitPlacement(record.id)?.[key][axis] ?? value);
             if ($('#structure-error')) $('#structure-error').hidden = true;
         } catch (error) {
             if (preview) map.restoreSelectionField(preview);
@@ -1950,11 +1952,12 @@ async function applyEditorField(input) {
     }
     if (input.dataset.vector) {
         map?.cancelTransform();
-        const value = transformNumber(Number(input.value));
-        input.value = value;
+        const value = coordinateNumber(input.valueAsNumber);
         const [entry] = fieldTargets(input);
         const key = input.dataset.vector, axis = Number(input.dataset.axis);
-        if (!entry || value === entry.transform[key][axis]) return;
+        if (!entry) return;
+        input.value = displayTransformNumber(value);
+        if (value === displayTransformNumber(entry.transform[key][axis])) return;
         const transform = structuredClone(entry.transform);
         transform[key][axis] = value;
         try {
@@ -1968,7 +1971,7 @@ async function applyEditorField(input) {
                 if (!await preparePlacement(next, entry.instanceIndex)) return;
                 change.transform = next.models[entry.instanceIndex].transform;
             }
-            input.value = transformNumber(change.transform[key][axis]);
+            input.value = displayTransformNumber(change.transform[key][axis]);
             commitTransforms([change]);
             if ($('#structure-error')) $('#structure-error').hidden = true;
         } catch (error) { structureError(error.message, input); }
@@ -2023,7 +2026,7 @@ function updateTransformFields(preview = null, { groupsOnly = false } = {}) {
         }
         if (input === document.activeElement) return;
         const value = placement?.[input.dataset.vector][Number(input.dataset.axis)];
-        input.value = value == null ? '' : transformNumber(value);
+        input.value = value == null ? '' : displayTransformNumber(value);
     });
     updateNumberFills($('#inspector'));
 }
@@ -2078,8 +2081,8 @@ numberDrag = installNumberDrag($('#inspector'), {
             let value = (key === 'scale' ? 1 : 0) + drag.delta;
             if (snap || event.ctrlKey) value = Math.round(value / step) * step;
             value = Math.max(-limit, Math.min(limit, value));
-            drag.input.value = transformNumber(value);
-            if (transformNumber(value) === (key === 'scale' ? 1 : 0)) {
+            drag.input.value = displayTransformNumber(value);
+            if (coordinateNumber(value) === (key === 'scale' ? 1 : 0)) {
                 map.restoreSelectionField(drag.selectionPreview);
                 drag.changes = null; drag.error = null;
                 return;
@@ -2556,9 +2559,9 @@ function conflictValue(value) {
         t('modelInstances') + ': ' + record.models.length + ' · ' + t('notes') + ': ' + record.notes.length + ' · ' + t('documentation') + ': ' + record.links.length).join('\n\n');
     if (Array.isArray(value)) return value.map(instance =>
         (data().assets.find(asset => asset.id === instance.model)?.name || instance.model) + '\n' +
-        ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + instance.transform[key].map(transformNumber).join(', ')).join('\n')
+        ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + instance.transform[key].map(displayTransformNumber).join(', ')).join('\n')
     ).join('\n\n');
-    if (value.position && value.rotation && value.scale) return ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + value[key].map(transformNumber).join(', ')).join('\n');
+    if (value.position && value.rotation && value.scale) return ['position', 'rotation', 'scale'].map(key => t(key) + ': ' + value[key].map(displayTransformNumber).join(', ')).join('\n');
     if (value.position && value.target) return t('savedView');
     return value.name || value.id || t('savedView');
 }
@@ -2909,7 +2912,7 @@ document.addEventListener('keydown', async event => {
         const input = event.target;
         if (event.key === 'Escape') {
             const value = input.hasAttribute('data-selection-delta') ? input.dataset.vector === 'scale' ? 1 : 0 : inspectorFieldTransform(input)?.[input.dataset.vector][Number(input.dataset.axis)];
-            input.value = value == null ? '' : transformNumber(value);
+            input.value = value == null ? '' : displayTransformNumber(value);
         } else {
             await applyEditorField(input);
             if (!input.checkValidity() || !input.value.trim()) return;

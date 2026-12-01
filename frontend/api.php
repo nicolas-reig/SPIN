@@ -10,10 +10,22 @@ require dirname(__DIR__) . '/backend/HumanFiles.php';
 require dirname(__DIR__) . '/backend/JoinFiles.php';
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
+function notModified(string $etag): bool
+{
+    header('ETag: ' . $etag);
+    foreach (explode(',', $_SERVER['HTTP_IF_NONE_MATCH'] ?? '') as $candidate) {
+        $candidate = trim($candidate);
+        if ($candidate === '*' || preg_replace('/^W\//', '', $candidate) === preg_replace('/^W\//', '', $etag)) {
+            http_response_code(304);
+            return true;
+        }
+    }
+    return false;
+}
+
 try {
     $config = require dirname(__DIR__) . '/config.php';
     $store = new Store($config['assets_dir'], $config['exhibits_dir']);
-    RequestCache::prune();
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if (($_GET['action'] ?? '') === 'photo') {
             $a = $store->namedPhoto($_GET['exhibitId'] ?? '', $_GET['file'] ?? '');
@@ -23,13 +35,35 @@ try {
             exit;
         }
         if (($_GET['action'] ?? '') === 'asset') {
-            $a = $store->asset($_GET['kind'] ?? '', $_GET['id'] ?? '');
+            $kind = $_GET['kind'] ?? '';
+            if ($kind === 'model') {
+                $model = $store->openModel($_GET['id'] ?? '');
+                try {
+                    header('Content-Type: ' . $model['mime']);
+                    header('Content-Security-Policy: default-src \'none\'');
+                    if (($_GET['v'] ?? '') === $model['version']) {
+                        header('Cache-Control: private, max-age=300');
+                        if (notModified('W/"' . $model['version'] . '"')) return;
+                    }
+                    fpassthru($model['stream']);
+                } finally {
+                    fclose($model['stream']);
+                }
+                return;
+            }
+            $a = $store->asset($kind, $_GET['id'] ?? '');
             header('Content-Type: ' . $a['mime']);
             header('Content-Security-Policy: default-src \'none\'');
             readfile($a['path']);
             exit;
         }
-        $result = ($_GET['action'] ?? '') === 'receipt' ? ['applied' => $store->receipt($_GET['requestId'] ?? '')] : $store->snapshot();
+        if (($_GET['action'] ?? '') === 'receipt') {
+            $result = ['applied' => $store->receipt($_GET['requestId'] ?? '')];
+        } else {
+            $result = $store->snapshot();
+            header('Cache-Control: private, no-cache');
+            if (notModified('W/"' . $result['datasetKey'] . ':' . $result['revision'] . '"')) return;
+        }
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (($_SERVER['HTTP_X_HUB_REQUEST'] ?? '') !== '1') {
             throw new ApiError('invalidRequest', 403);
@@ -48,6 +82,7 @@ try {
             !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
             throw new ApiError('uploadLimit', 503);
         }
+        RequestCache::prune();
         if (isset($_POST['payload'])) {
             $payload = Store::decodeJson($_POST['payload']);
             if (!is_array($payload) || !in_array($payload['action'] ?? '', ['note', 'correctNote'], true)) {
@@ -96,8 +131,12 @@ try {
     } else {
         throw new ApiError('invalidRequest', 405);
     }
+    $body = json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($result, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (strlen($body) >= 16384 && function_exists('ob_gzhandler') && !ini_get('zlib.output_compression')) {
+        ob_start('ob_gzhandler');
+    }
+    echo $body;
 } catch (ApiError $e) {
     http_response_code($e->status);
     header('Content-Type: application/json');

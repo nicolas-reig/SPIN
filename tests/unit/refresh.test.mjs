@@ -13,9 +13,9 @@ function harness() {
     const pending = [];
     const document = { hidden: false, activeElement: null };
     const dialog = { open: false };
-    const api = { load() {
+    const api = { load(previous) {
         calls++;
-        return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+        return new Promise((resolve, reject) => pending.push({ resolve, reject, previous }));
     } };
     const build = new Function('api', 'document', 'dialog', 'initial', `
         let snapshot = initial, edit = null, statusSaving = false;
@@ -41,7 +41,8 @@ test('overlapping file refresh triggers keep only one full snapshot request in f
     assert.equal(h.accepted.length, 1);
     const second = h.refresh();
     assert.equal(h.calls, 2);
-    h.pending[1].resolve(snapshot('new'));
+    assert.equal(h.pending[1].previous.revision, 'new');
+    h.pending[1].resolve(null);
     await second;
     assert.equal(h.accepted.length, 1);
 });

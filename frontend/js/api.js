@@ -15,6 +15,7 @@ export class Api {
                 key: 'offline'
             });
         }
+        if (response.status === 304 && options.headers?.['If-None-Match']) return null;
         let result;
         try {
             result = await response.json();
@@ -31,8 +32,10 @@ export class Api {
         });
         return result;
     }
-    async load() {
-        return validateSnapshot(await this.request());
+    async load(previous = null) {
+        const headers = previous && { 'If-None-Match': `"${previous.datasetKey}:${previous.revision}"` };
+        const result = await this.request('api.php', headers ? { headers } : {});
+        return headers && result === null ? null : validateSnapshot(result);
     }
     async receipt(requestId) {
         return (await this.request('api.php?action=receipt&requestId=' + encodeURIComponent(requestId))).applied === true;

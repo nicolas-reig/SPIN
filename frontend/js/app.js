@@ -40,7 +40,7 @@ import { rememberedSignature, rememberSignature } from './signature.js';
 import { groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
 import { adaptiveExhibitName, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
-import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
+import { hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
 let noteEditor = null;
 installSelects();
 installControlMotion();
@@ -1652,7 +1652,7 @@ function renderEditInspector() {
     const content = `
         ${wholePlacement}
         <div class="field"><label for="ex-floor">${esc(t('floor'))}</label><select id="ex-floor" name="floorId" ${editHelp('floorAssignmentHint')}>${options([['', t('noFloor')], ...data().floors.map(item => [item.id, item.names[lang()]])], record.floorId || '')}</select></div>
-        <div class="instance-heading row between"><h3>${esc(t('modelInstances'))}</h3><details class="hardware-picker"><summary class="icon-button" aria-label="${esc(t('addModel'))}" ${editHelp('addHardwareHint')}>${icon('plus')}</summary><div class="popover hardware-library-menu" data-hardware-library="${esc(snapshot.datasetKey)}">${hardware.map(asset => `<button type="button" data-add-hardware="${esc(asset.id)}" ${editHelp('addHardwareHint')}>${hardwareThumbnail(hardwarePreviewUrl(asset))}<span>${esc(asset.name)}</span></button>`).join('') || `<p class="small muted">${esc(t('noHardware'))}</p>`}</div></details></div>
+        <div class="instance-heading row between"><h3>${esc(t('modelInstances'))}</h3><details class="hardware-picker"><summary class="icon-button" aria-label="${esc(t('addModel'))}" ${editHelp('addHardwareHint')}>${icon('plus')}</summary><div class="popover hardware-library-menu" data-hardware-library="${esc(snapshot.datasetKey)}">${hardware.map(asset => `<button type="button" data-add-hardware="${esc(asset.id)}" ${editHelp('addHardwareHint')}>${hardwareThumbnail(asset.url)}<span>${esc(asset.name)}</span></button>`).join('') || `<p class="small muted">${esc(t('noHardware'))}</p>`}</div></details></div>
         <div id="instance-list">${record.models.map((_, index) => hardwareParameters(record, index, data().assets, index, {
             selected: hardwareSelected(record.id, index, editSelection, hardwareSelection),
             expanded: record.models.length === 1 || hardwareSelection.length === 1 && hardwareSelection.some(entry => entry.exhibitId === record.id && entry.instanceIndex === index), editable: true, library: snapshot.datasetKey
@@ -2609,10 +2609,11 @@ async function refreshFromFiles() {
     fileRefreshInFlight = true;
     const previous = snapshot;
     try {
-        const current = await api.load();
-        if (!canRefreshFromFiles() || snapshot !== previous) return;
-        const stamp = value => JSON.stringify([value.revision, value.structureRevision, value.exhibits.map(item => [item.id, item.revision, item.contentTag])]);
-        if (!snapshot || stamp(current) !== stamp(snapshot)) acceptSnapshot(current);
+        const current = await api.load(previous);
+        if (!current || !canRefreshFromFiles() || snapshot !== previous) return;
+        if (!previous || current.datasetKey !== previous.datasetKey || current.revision !== previous.revision) {
+            acceptSnapshot(current);
+        }
     } catch {
         // A later refresh can read the files after an external editor finishes saving.
     } finally {

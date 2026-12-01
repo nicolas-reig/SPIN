@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {rm} from 'node:fs/promises';
+import {rm, appendFile} from 'node:fs/promises';
 import {phpGet} from './transport.mjs';
 import {syntheticInstallation} from '../fixtures/synthetic-installation.mjs';
 
@@ -59,4 +59,35 @@ test('Unchanged production PHP bridge returns real fixture snapshot and GLB byte
     if(staged)await rm(staged.root,{recursive:true,force:true});
     await installation?.cleanup();
   }
+});
+
+test('unchanged snapshots and current model versions return bodyless 304 responses', async () => {
+  const installation = await syntheticInstallation();
+  try {
+    const get = (query, etag) => phpGet(installation.app, query, php, etag);
+    const initial = await get('');
+    const snapshot = JSON.parse(initial.body);
+    const tag = `"${snapshot.datasetKey}:${snapshot.revision}"`;
+    const unchanged = await get('', tag);
+    assert.equal(unchanged.status, 304);
+    assert.equal(unchanged.body.length, 0);
+
+    const exhibit = snapshot.exhibits.find(record => record.notes.length);
+    await appendFile(path.join(installation.root, 'Exponate', exhibit.id, 'Notizen', exhibit.notes[0].file), '\nExternal edit');
+    const changed = await get('', tag);
+    assert.equal(changed.status, 200);
+    assert.notEqual(JSON.parse(changed.body).revision, snapshot.revision);
+
+    const asset = snapshot.assets.find(record => record.kind === 'hardware');
+    const url = new URL(asset.url, 'http://localhost');
+    const version = url.searchParams.get('v');
+    assert.match(version, /^[a-f0-9]{64}$/);
+    const model = await get(url.search.slice(1), `"${version}"`);
+    assert.equal(model.status, 304);
+    assert.equal(model.body.length, 0);
+    url.searchParams.set('v', 'obsolete');
+    const stale = await get(url.search.slice(1), `"${version}"`);
+    assert.equal(stale.status, 200);
+    assert.equal(stale.contentType, 'model/gltf-binary');
+  } finally { await installation.cleanup(); }
 });

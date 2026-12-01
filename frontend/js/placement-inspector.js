@@ -4,7 +4,6 @@ import { vectorFields, editHelp } from './edit.js';
 import { icon } from './icons.js';
 import { identity } from './domain.js';
 import { adaptiveExhibitName } from './exhibit-label.js';
-import { hardwarePreviewUrl } from './hardware-library.js';
 
 export function selectionParameters({ owner = null, available = true } = {}) {
     const content = available ? `${vectorFields(identity(), 'data-selection-delta', 'selection', {
@@ -29,7 +28,7 @@ export function hardwareParameters(record, instanceIndex, assets, scope, { selec
         <button type="button" class="icon-button instance-rename" data-rename-instance="${instanceIndex}" data-exhibit="${esc(record.id)}" aria-label="${esc(t('renameHardware') + ': ' + label)}" title="${esc(t('renameHardware'))}">${icon('pencil-line')}</button>
         ${editable ? `<div class="item-actions"><button type="button" class="icon-button" data-duplicate-instance="${instanceIndex}" aria-label="${esc(t('duplicate') + ': ' + label)}" ${editHelp('duplicateHardwareHint')}>${icon('copy-plus')}</button><button type="button" class="icon-button danger" data-remove-instance="${instanceIndex}" aria-label="${esc(t('remove') + ': ' + label)}" ${editHelp('removeHardwareHint')}>${icon('trash')}</button></div>` : ''}</div>
         <details class="instance-placement" data-hardware-placement="${instanceIndex}" data-exhibit="${esc(record.id)}" ${expanded ? 'open' : ''}><summary ${editHelp('instancePlacementHint')}>${esc(t('hardwarePlacement'))}</summary>
-            ${editable ? `<label class="sr-only" for="instance-model-${instanceIndex}">${esc(t('model'))}</label><select id="instance-model-${instanceIndex}" data-instance-model="${instanceIndex}" data-hardware-library="${esc(library)}" ${editHelp('replaceHardwareHint')}>${assets.filter(item => item.kind === 'hardware').map(item => `<option value="${esc(item.id)}" data-model-preview="${esc(hardwarePreviewUrl(item))}" ${item.id === instance.model ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select>` : ''}
+            ${editable ? `<label class="sr-only" for="instance-model-${instanceIndex}">${esc(t('model'))}</label><select id="instance-model-${instanceIndex}" data-instance-model="${instanceIndex}" data-hardware-library="${esc(library)}" ${editHelp('replaceHardwareHint')}>${assets.filter(item => item.kind === 'hardware').map(item => `<option value="${esc(item.id)}" data-model-preview="${esc(item.url)}" ${item.id === instance.model ? 'selected' : ''}>${esc(item.name)}</option>`).join('')}</select>` : ''}
             ${vectorFields(instance.transform, `data-instance="${instanceIndex}" data-exhibit="${esc(record.id)}"`, scope)}
         </details></article>`;
 }

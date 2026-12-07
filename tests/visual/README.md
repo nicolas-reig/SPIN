@@ -6,8 +6,6 @@ The optional visual suite compares the real application across two source revisi
 
 Prepare a frozen baseline containing `WebApp/`, `Assets/`, and `Exponate/`. Use a separate SPIN checkout as the candidate. Both revisions use the data you pass with `--data`. Use a dataset with at least one placed exhibit and hardware for the `source` profile.
 
-If the revisions expect different post or photo folder layouts, prepare a data copy for each revision and [capture them individually](#capture-or-profile-one-revision).
-
 ```sh
 node tests/visual/suite.mjs \
   --baseline /path/to/baseline \

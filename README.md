@@ -16,8 +16,6 @@ Open the app's address in your browser. SPIN is designed for a trusted intranet.
 
 When updating the app, preserve your local `config.php`, `Assets/`, and `Exhibits/`. The two content directories hold the building model and service records, so back them up together.
 
-When upgrading to the `Posts/` and `Photos/` layout, migrate the exhibit folders and Markdown photo references before starting SPIN. [Deployment instructions](https://github.com/nicolas-reig/SPIN/issues/50)
-
 ### File structure
 
 The sample configuration uses this layout. The floor and exhibit names below are examples.

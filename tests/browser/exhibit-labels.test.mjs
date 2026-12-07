@@ -51,8 +51,10 @@ test('exhibit labels give up their group prefix before wrapping and restore it o
 
     await page.locator('#search').fill('Immersive Technology Collection');
     assert(await page.locator(row).isVisible(), 'search still uses the full exhibit name');
-    await page.locator('.app-menu summary').click();
-    await page.locator('[data-action="enterEdit"]').click();
+    // Let filtering and the new list height settle before opening the floating menu.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.locator('#sidebar .app-menu summary').press('Enter');
+    await page.locator('.floating-popover [data-action="enterEdit"]').click();
     await waitForPrefix(page, inspectorPrefix, true);
     await waitForPrefix(page, row + ' + .exhibit-label .exhibit-name-prefix', true);
     assert(await page.locator('#inspector [data-action="renameExhibit"]').isVisible());

@@ -2726,6 +2726,10 @@ button.edit-session-label {
     justify-content: flex-start;
 }
 
+button.editor-switch:hover {
+    background: transparent;
+}
+
 .edit-history {
     display: flex;
     gap: 2px;

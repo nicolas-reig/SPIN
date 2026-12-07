@@ -13,8 +13,16 @@ let installation, php, origin, browser;
 before(async () => {
     installation = await syntheticInstallation();
     const first = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
-    const shortcut = path.join(installation.root, 'Exponate', first.id, 'Links', 'Visual documentation.url');
-    await writeFile(shortcut, '[InternetShortcut]\r\nURL=https://example.invalid/first-manual\r\n');
+    const links = path.join(installation.root, 'Exponate', first.id, 'Links');
+    for (const [title, url, description = ''] of [
+        ['Visual documentation', 'https://example.invalid/first-manual'],
+        ['Warranty', 'HTTPS://example.invalid/warranty', 'Replacement parts'],
+        ['Training', 'https://example.invalid/training'],
+        ['Local checklist', 'file:///C:/checklist.pdf'],
+        ['Service contact', 'mailto:service@example.invalid'],
+        ['Spreadsheet', 'ms-excel:ofe%7Cu%7Chttps://example.invalid/sheet.xlsx'],
+        ['Network archive', 'smb://files.example.invalid/archive']
+    ]) await writeFile(path.join(links, `${title}.url`), `[InternetShortcut]\r\nURL=${url}\r\nComment=${description}\r\n`);
     const scratch = path.join(installation.root, 'php-tmp');
     await mkdir(scratch);
     await mkdir(output, { recursive: true });
@@ -97,6 +105,57 @@ test('an inline post correction pairs Cancel and Save below the rich text contro
     }
 });
 
+test('documentation groups by scheme and keeps search and inline edits usable', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+        const documentation = page.getByRole('tab', { name: 'Documentation' });
+        await documentation.click();
+        const groups = page.locator('#link-results > details');
+        const group = scheme => page.locator(`#link-results [data-link-scheme="${scheme}"]`);
+        const heading = scheme => group(scheme).locator('summary').first();
+        const titles = scheme => group(scheme).locator('.document-title').allTextContents();
+        const title = (scheme, name) => group(scheme).getByText(name, { exact: true });
+        const search = page.getByRole('searchbox', { name: 'Search links' });
+        assert.deepEqual(await groups.locator('.link-group-label').allTextContents(),
+            ['file', 'https', 'mailto', 'ms-excel', 'smb']);
+        assert.deepEqual(await titles('https'), ['Training', 'Visual documentation', 'Warranty']);
+        assert.deepEqual(await titles('ms-excel'), ['Spreadsheet']);
+
+        await heading('https').press('Enter');
+        assert.equal(await title('https', 'Warranty').isHidden(), true);
+        await search.fill('replacement parts');
+        assert.equal(await groups.filter({ visible: true }).count(), 1);
+        assert.equal(await title('https', 'Warranty').isVisible(), true);
+        assert.equal(await title('https', 'Training').isHidden(), true);
+        assert.equal(await heading('https').locator('.link-group-count').textContent(), '1');
+        await search.fill('no matching text');
+        await page.getByText('No matching links.').waitFor();
+        await search.clear();
+        await documentation.press('ArrowLeft');
+        await page.getByRole('tab', { name: 'Posts' }).press('ArrowRight');
+        assert.equal(await title('https', 'Warranty').isHidden(), true);
+        assert.equal(await heading('https').locator('.link-group-count').textContent(), '3');
+
+        await heading('file').click();
+        await heading('https').click();
+        const warranty = group('https').locator('.link-card').filter({ hasText: 'Warranty' });
+        await warranty.locator('.note-options summary').click();
+        await warranty.getByRole('button', { name: 'Edit' }).click();
+        const form = group('https').locator('#link-form');
+        await form.getByRole('textbox', { name: 'URL' }).fill('file:///C:/warranty.pdf');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await title('file', 'Warranty').waitFor();
+        assert.deepEqual(await titles('https'), ['Training', 'Visual documentation']);
+        assert.deepEqual(await titles('file'), ['Local checklist', 'Warranty']);
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]
@@ -158,6 +217,12 @@ for (const [name, viewport] of [
             const fixtureLinks = links.filter({ hasText: 'Visual documentation' });
             assert.deepEqual((await fixtureLinks.locator('.exhibit-tag').allTextContents()).sort(), recipients);
             const sourceLink = fixtureLinks.filter({ hasText: 'https://example.invalid/first-manual' });
+            const heading = panel.locator('[data-link-scheme="https"] > summary');
+            if (mobile) await heading.tap();
+            else await heading.click();
+            assert.equal(await sourceLink.isHidden(), true);
+            if (mobile) await heading.tap();
+            else await heading.click();
             await sourceLink.getByRole('button', { name: 'Copy URL: Visual documentation' }).click();
             assert.equal(await page.evaluate(() => window.copiedLink), 'https://example.invalid/first-manual');
 
@@ -207,8 +272,10 @@ for (const [name, viewport] of [
             await page.getByRole('button', { name: 'Add to all' }).click();
             assert.equal((await saved).status(), 200);
             await page.waitForFunction(() => document.querySelector('#link-title')?.value === '');
-            const titles = await links.locator('.document-title').allTextContents();
-            assert.deepEqual(titles, [...titles].sort(), 'Documentation links from all selected exhibits share alphabetical order');
+            for (const group of await panel.locator('.link-group').all()) {
+                const titles = await group.locator('.document-title').allTextContents();
+                assert.deepEqual(titles, [...titles].sort(), 'Documentation links are alphabetical within each scheme');
+            }
             assert.deepEqual((await links.filter({ hasText: linkTitle }).locator('.exhibit-tag').allTextContents()).sort(), recipients);
             await page.screenshot({ path: new URL(`${name}-batch-documentation.png`, output).pathname });
 

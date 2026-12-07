@@ -86,7 +86,7 @@ let editSave = null, cancelledEdit = null;
 let recoverableEdit = null;
 let drafts = Object.create(null), draftStore = null, cancelledDraft = null;
 let linkDrafts = Object.create(null), dialogDrafts = Object.create(null);
-const linkSearches = Object.create(null), draftErrors = new Set();
+const linkSearches = Object.create(null), collapsedLinkGroups = Object.create(null), draftErrors = new Set();
 function loadDrafts() {
     try {
         draftStore = new DraftStore(snapshot.datasetKey);
@@ -1131,12 +1131,21 @@ function renderPanel() {
     }
 }
 
+const linkScheme = url => new URL(url).protocol.slice(0, -1);
+
 function renderLinks(element, links, batch) {
     const id = composerKey();
     const draft = linkDrafts[id] ||= { open: batch, id: null, title: '', url: '', description: '' };
+    const collapsed = collapsedLinkGroups[id] ||= new Set();
     const searchable = links.length > 6;
     if (!searchable) delete linkSearches[id];
     const inline = !batch && links.some(({ link }) => link.id === draft.id);
+    const groups = new Map();
+    for (const entry of links) {
+        const scheme = linkScheme(entry.link.url);
+        if (!groups.has(scheme)) groups.set(scheme, []);
+        groups.get(scheme).push(entry);
+    }
     const composer = `        <form class="composer link-composer ${draft.open ? 'composing' : ''}" id="link-form" novalidate>
             <input id="link-title" name="title" aria-label="${esc(t('title'))}" placeholder="${esc(t(draft.open ? 'title' : 'addLink'))}" maxlength="160" value="${esc(draft.title)}">
             <div class="link-fields" ${draft.open ? '' : 'hidden'}>
@@ -1153,20 +1162,48 @@ function renderLinks(element, links, batch) {
             <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
         </div>` : ''}
         ${inline ? '' : composer}
-        <div id="link-results">${links.map(({ record, link }) =>
-            inline && link.id === draft.id ? composer : linkHTML(link, batch ? record : null)).join('')}
+        <div id="link-results">${[...groups.keys()].sort().map(scheme => {
+            const entries = groups.get(scheme);
+            const members = entries.map(({ record, link }) =>
+                inline && link.id === draft.id ? composer : linkHTML(link, batch ? record : null)).join('');
+            return `<details class="link-group" data-link-scheme="${esc(scheme)}">
+                <summary data-disclosure="true">${icon('chevron-right', 'disclosure-icon')}<span class="link-group-label">${esc(scheme)}</span><span class="link-group-count">${entries.length}</span></summary>
+                <div>${members}</div></details>`;
+        }).join('')}
             <p id="link-no-results" class="empty" role="status" hidden>${esc(t('noLinkResults'))}</p>
         </div>`;
     const search = element.querySelector('#link-search');
-    const cards = [...element.querySelector('#link-results').children].slice(0, links.length);
     const empty = element.querySelector('#link-no-results');
+    const sections = [...element.querySelectorAll('.link-group')].map(section => {
+        const scheme = section.dataset.linkScheme;
+        const cards = [...section.lastElementChild.children];
+        section.firstElementChild.addEventListener('click', event => {
+            event.preventDefault();
+            section.open = !section.open;
+            if (search?.value.trim()) return;
+            if (section.open) collapsed.delete(scheme);
+            else collapsed.add(scheme);
+        });
+        return { section, cards, entries: groups.get(scheme), count: section.querySelector('.link-group-count') };
+    });
     const filterLinks = () => {
         const query = search?.value.trim().toLocaleLowerCase() || '';
-        cards.forEach((card, index) => {
-            const { link, record } = links[index];
-            card.hidden = card.id !== 'link-form' && ![link.title, link.url, link.description, batch ? displayName(record) : ''].join(' ').toLocaleLowerCase().includes(query);
-        });
-        empty.hidden = !query || cards.some(card => !card.hidden);
+        let matches = 0;
+        for (const { section, cards, entries, count } of sections) {
+            let visible = 0;
+            cards.forEach((card, index) => {
+                const { link, record } = entries[index];
+                card.hidden = Boolean(query) && card.id !== 'link-form' &&
+                    ![link.title, link.url, link.description, batch ? displayName(record) : ''].join(' ').toLocaleLowerCase().includes(query);
+                if (!card.hidden) visible++;
+            });
+            section.hidden = !visible;
+            section.open = Boolean(query) || !collapsed.has(section.dataset.linkScheme) ||
+                (inline && cards.some(card => card.id === 'link-form'));
+            count.textContent = visible;
+            matches += visible;
+        }
+        empty.hidden = !query || matches > 0;
     };
     search?.addEventListener('input', () => {
         linkSearches[id] = search.value;
@@ -1218,6 +1255,7 @@ function renderLinks(element, links, batch) {
                     exhibitId: current.id, linkId: draft.id, baseRevision: current.revision, contentTag: current.contentTag
                 })
             });
+            collapsed.delete(linkScheme(url));
             delete linkDrafts[id];
             persistLinks();
             acceptSnapshot(result.snapshot);
@@ -2394,7 +2432,7 @@ function moveRenamedDrafts(session, saved) {
             link.id = after.links.find(item => item.title === original?.title)?.id || link.id;
         }
     }
-    for (const store of [drafts, linkDrafts, linkSearches]) {
+    for (const store of [drafts, linkDrafts, linkSearches, collapsedLinkGroups]) {
         const entries = Object.entries(store);
         for (const key of Object.keys(store)) delete store[key];
         for (const [key, value] of entries) {

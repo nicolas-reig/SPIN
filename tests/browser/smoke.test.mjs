@@ -57,6 +57,32 @@ test('status menu opens after replacing an animated inspector', { timeout: 30000
     }
 });
 
+test('the explorer owns the app menu in both editors', { timeout: 30000 }, async () => {
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await installTransport(context, installation.app, audit);
+        const page = await context.newPage();
+        await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${installation.fixture.home_floor}`);
+        const menu = page.locator('#sidebar .app-menu summary');
+        await menu.click();
+        await page.locator('[data-action="enterEdit"]').click();
+        const rows = page.locator('#exhibit-list [data-select]');
+        await rows.first().click();
+        assert.equal(await page.locator('#inspector .app-menu').count(), 0);
+        await rows.nth(1).click({ modifiers: ['Shift'] });
+        assert.equal(await page.locator('#inspector .selection-panel').count(), 1);
+        assert.equal(await page.locator('.app-menu').count(), 1);
+        await menu.click();
+        await page.locator('[data-action="wallEditor:on"]').click();
+        assert.equal(await page.locator('#inspector .wall-header').count(), 1);
+        assert.equal(await page.locator('.app-menu').count(), 1);
+        assert.deepEqual(audit.errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]

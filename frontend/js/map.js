@@ -956,11 +956,14 @@ export class MapView {
             geometry.box.copy(this.sceneBounds());
             geometry.points = boundsCorners(geometry.box);
         }
+        // Show at least six metres of context across the clear viewport on a full-size map.
+        const minSpan = mode === 'top' ? 3 * Math.min(1, boundsScale(this.sceneBounds()) / 10) /
+            Math.min(aspect * padding.horizontal, padding.vertical) : 0;
         const options = { aspect, direction: this.camera.position.clone().sub(this.controls.target),
-            padding: focusPadding, occluders: this.root.children };
+            minSpan, padding: focusPadding, occluders: this.root.children };
         const view = (mode === 'top' ? birdFocusView : nextBestView)(geometry, options);
         return view?.position[1] >= 0 ? view : frameBounds(geometry.box, this.framingDirection(mode), options.aspect,
-            { perspective: mode !== 'top', ...(mode === 'top' ? focusPadding : padding) });
+            { span: minSpan, perspective: mode !== 'top', ...(mode === 'top' ? focusPadding : padding) });
     }
     applyView(preset, mode = this.mode, options = {}) {
         if (!preset) return;

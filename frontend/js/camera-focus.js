@@ -162,13 +162,13 @@ export function nextBestView(geometry, { aspect = 1, direction = new Vector3(.65
     return best.view;
 }
 
-export function birdFocusView(geometry, { aspect = 1, padding: { horizontal = .78, vertical = .78 } = {} } = {}) {
+export function birdFocusView(geometry, { aspect = 1, minSpan = 0, padding: { horizontal = .78, vertical = .78 } = {} } = {}) {
     if (!geometry.points.length) return null;
     const target = geometry.box.getCenter(new Vector3());
     const size = geometry.box.getSize(new Vector3());
     const minimum = (Math.hypot(size.x, size.z) || size.y * .08 || 1) * .05;
     // North is -Z. Model height sets camera clearance and barely affects zoom.
-    const span = Math.max(size.x / (2 * aspect * horizontal), size.z / (2 * vertical), minimum) + size.y * 1e-6;
+    const span = Math.max(minSpan, size.x / (2 * aspect * horizontal), size.z / (2 * vertical), minimum) + size.y * 1e-6;
     const distance = Math.max(size.y / 2 + span * 2, span * 3);
     const position = target.clone().add(new Vector3(...orbitOffset(distance, 0, 90)));
     return { target: target.toArray(), position: position.toArray(), span };

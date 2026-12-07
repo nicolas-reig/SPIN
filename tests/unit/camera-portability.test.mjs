@@ -295,6 +295,27 @@ test('Focus uses the selected components or exhibits together and preserves auth
     }
 });
 
+test('2D focus keeps map context around a tiny exhibit even in a narrow viewport', () => {
+    for (const aspect of [.4, 2]) for (const scale of [1, .001]) {
+        const view = makeView([.01, .01, .01].map(value => value * scale), [scale, scale, 0], aspect);
+        const floor = new THREE.Mesh(new THREE.BoxGeometry(40 * scale, .1 * scale, 20 * scale), view.materials.ok);
+        view.root.add(floor);
+        view.boundsDirty = true;
+        view.viewportBounds = () => ({ left: -.5, right: .5, bottom: -.7, top: .7 });
+        view.selection = new Set(['box']);
+        view.data = { exhibits: [{ id: 'box', views: {} }] };
+        view.setView('top');
+        view.focus();
+        const { horizontal, vertical } = view.framingPadding();
+        const span = view.orthoSpan / view.camera.zoom;
+        const minimumContext = 6 * Math.min(1, 40 * scale / 10);
+        const visibleContext = 2 * span * Math.min(horizontal * aspect, vertical);
+        assert.ok(visibleContext >= minimumContext * (1 - 1e-6), `visible context ${visibleContext} < ${minimumContext}`);
+        vectorNear(view.controls.target.toArray(), [scale, scale, 0], 1e-9, 'the exhibit remains centered');
+        view.destroy();
+    }
+});
+
 test('automatic focus orbits around its pivot without diving through the selection and honors reduced motion', () => {
     const view = makeView([2, 2, 2]);
     const previous = { frame: globalThis.requestAnimationFrame, media: globalThis.matchMedia, performance: globalThis.performance };

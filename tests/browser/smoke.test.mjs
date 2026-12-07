@@ -103,6 +103,58 @@ test('the explorer owns the app menu in both editors', { timeout: 30000 }, async
     }
 });
 
+test('inspector cancel discards only the selection and inspector save enters global signing', { timeout: 60000 }, async () => {
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await installTransport(context, installation.app, audit);
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${installation.fixture.home_floor}`);
+        await page.locator('#sidebar .app-menu summary').click();
+        await page.locator('[data-action="enterEdit"]').click();
+        const ids = await page.locator('#exhibit-list [data-select]').evaluateAll(rows => rows.slice(0, 2).map(row => row.dataset.select));
+        const row = id => page.locator(`#exhibit-list [data-select=${JSON.stringify(id)}]`);
+        const actions = page.locator('#inspector-edit-actions');
+        const cancel = actions.locator('[data-action="cancelInspectorChanges"]');
+        const save = actions.locator('[data-action="saveExit"]');
+        await row(ids[0]).press('Enter');
+        assert.equal(await actions.isVisible(), false);
+        for (const [index, id] of ids.entries()) {
+            await row(id).press('Enter');
+            await page.locator('#inspector [data-action="renameExhibit"]').click();
+            await page.locator('#exhibit-name').fill(`Edited exhibit ${index}`);
+            await page.locator('#dialog button[type=submit]').click();
+        }
+        await cancel.click();
+        assert.equal(await page.locator('#exhibit-list [aria-pressed=true]').count(), 0);
+        assert.equal(await row(ids[1]).getAttribute('aria-label'), ids[1]);
+        await row(ids[0]).press('Enter');
+        assert.equal(await row(ids[0]).getAttribute('aria-label'), 'Edited exhibit 0');
+        assert.equal(await page.locator('#editbar [data-action="saveExit"]').textContent(), 'Save all');
+        assert.equal(await page.locator('#editbar [data-action="cancelEdit"]').textContent(), 'Cancel');
+        await save.click();
+        await page.locator('#edit-signature').waitFor();
+        assert.equal(await page.locator('#exhibit-list [aria-pressed=true]').count(), 0);
+        assert.equal(await page.locator('#inspector').getAttribute('aria-hidden'), 'true');
+        assert.equal(await page.locator('#edit-signature').evaluate(input => input === document.activeElement), true);
+        await page.locator('[data-action="cancelEditSignature"]').click();
+        await row(ids[0]).press('Enter');
+        assert.equal(await row(ids[0]).getAttribute('aria-label'), 'Edited exhibit 0');
+        await page.locator('#editbar .editor-switch').click();
+        await page.locator('[data-action="newWall"]').click();
+        assert.equal(await cancel.isVisible(), true);
+        await cancel.click();
+        assert.equal(await page.locator('#wall-name').count(), 0);
+        assert.equal(await cancel.isVisible(), false);
+        assert.equal(await save.isEnabled(), true);
+        assert.deepEqual(audit.errors, []);
+        assert.deepEqual(audit.blockedWrites, []);
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]

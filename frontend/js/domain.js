@@ -281,6 +281,26 @@ export class EditSession {
         }
     }
 
+    discardExhibits(selection) {
+        if (!selection.size) return;
+        const affected = new Set(selection);
+        for (const record of this.value.exhibits) {
+            if (selection.has(record.id)) for (const id of record.joinedFrom || []) affected.add(id);
+        }
+        const originals = new Map(this.base.exhibits.map(record => [record.id, record]));
+        this.change(state => {
+            const restored = new Set();
+            state.exhibits = state.exhibits.flatMap(record => {
+                if (!affected.has(record.id)) return [record];
+                restored.add(record.id);
+                return originals.has(record.id) ? [{ ...originals.get(record.id) }] : [];
+            });
+            for (const record of this.base.exhibits) {
+                if (affected.has(record.id) && !restored.has(record.id)) state.exhibits.push({ ...record });
+            }
+        });
+    }
+
     changes() {
         const changes = [];
         for (const [id, entry] of Object.entries(this.value.wallEdits || {})) {

@@ -120,12 +120,28 @@ function enhance(select) {
         if (active?.button === button) { close(); return; }
         close();
         const menu = document.createElement('div');
-        menu.id = 'select-options-' + ++serial;
         menu.className = 'selection-menu';
-        menu.setAttribute('role', 'listbox');
-        menu.setAttribute('aria-label', label || '');
-        button.setAttribute('aria-controls', menu.id);
+        const searchLabel = select.dataset.searchLabel;
+        const list = searchLabel ? document.createElement('div') : menu;
+        list.id = 'select-options-' + ++serial;
+        list.setAttribute('role', 'listbox');
+        list.setAttribute('aria-label', label || '');
+        button.setAttribute('aria-controls', list.id);
         button.setAttribute('aria-expanded', 'true');
+        let search, empty;
+        if (searchLabel) {
+            menu.classList.add('searchable-selection-menu');
+            list.className = 'selection-menu-options';
+            search = document.createElement('input');
+            search.type = 'search';
+            search.placeholder = searchLabel;
+            search.setAttribute('aria-label', searchLabel);
+            search.setAttribute('aria-controls', list.id);
+            empty = document.createElement('p');
+            empty.setAttribute('role', 'status');
+            empty.textContent = select.dataset.searchEmpty || '';
+            menu.append(search, list, empty);
+        }
         const library = select.dataset.hardwareLibrary;
         const choices = library === undefined ? select.options :
             rankHardwareChoices([...select.options].map(option => ({ id: option.value, name: option.textContent, option })), library)
@@ -133,6 +149,7 @@ function enhance(select) {
         if (library !== undefined) menu.classList.add('hardware-library-menu');
         const options = [];
         for (const option of choices) {
+            if (option.hidden) continue;
             const item = document.createElement('button');
             item.type = 'button';
             setLabel(item, option.textContent);
@@ -146,8 +163,21 @@ function enhance(select) {
                 close(true);
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             });
-            menu.append(item);
+            list.append(item);
             if (!option.disabled) options.push(item);
+        }
+        const visibleOptions = () => options.filter(item => !item.hidden);
+        if (search) {
+            const filter = () => {
+                const query = search.value.trim().normalize('NFC').toLocaleLowerCase();
+                for (const item of list.children) {
+                    item.hidden = !item.textContent.normalize('NFC').toLocaleLowerCase().includes(query);
+                }
+                empty.hidden = visibleOptions().length > 0;
+                list.scrollTop = 0;
+            };
+            filter();
+            search.addEventListener('input', filter);
         }
         (select.closest('dialog') || document.body).append(menu);
         const rect = button.getBoundingClientRect();
@@ -158,17 +188,28 @@ function enhance(select) {
         const availableBelow = innerHeight - rect.bottom - 14;
         const above = availableBelow < Math.min(menu.scrollHeight, 230) && rect.top > availableBelow;
         menu.style.maxHeight = Math.max(80, Math.min(320, above ? rect.top - 18 : availableBelow)) + 'px';
-        menu.style.top = (above ? rect.top - Math.min(menu.scrollHeight, parseFloat(menu.style.maxHeight)) - 6 : rect.bottom + 6) + 'px';
+        if (above && search) menu.style.bottom = (innerHeight - rect.top + 6) + 'px';
+        else menu.style.top = (above ? rect.top - Math.min(menu.scrollHeight, parseFloat(menu.style.maxHeight)) - 6 : rect.bottom + 6) + 'px';
         menu.style.transformOrigin = above ? 'left bottom' : 'left top';
         if (library !== undefined) active.stopPreviews = observeHardwareThumbnails(menu);
-        options.find(item => item.getAttribute('aria-selected') === 'true')?.focus();
+        if (search) search.focus({ preventScroll: true });
+        else options.find(item => item.getAttribute('aria-selected') === 'true')?.focus();
         let prefix = '', timer;
         menu.addEventListener('keydown', event => {
-            const index = options.indexOf(document.activeElement);
+            const visible = visibleOptions(), index = visible.indexOf(document.activeElement);
+            if (event.target === search) {
+                if (event.key === 'Enter' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    if (event.key === 'Enter') visible[0]?.click();
+                    else visible.at(event.key === 'ArrowUp' ? -1 : 0)?.focus();
+                }
+                if (event.key !== 'Escape' && event.key !== 'Tab') return;
+            }
             if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
                 event.preventDefault();
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
-                options[next]?.focus();
+                if (search && index === 0 && event.key === 'ArrowUp') { search.focus(); return; }
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + visible.length) % visible.length;
+                visible[next]?.focus();
             } else if (event.key === 'Escape' || event.key === 'Tab') {
                 if (event.key === 'Escape') event.preventDefault();
                 close(true);
@@ -177,7 +218,7 @@ function enhance(select) {
                 prefix += event.key.toLocaleLowerCase();
                 clearTimeout(timer);
                 timer = setTimeout(() => { prefix = ''; }, 650);
-                options.find(item => item.textContent.toLocaleLowerCase().startsWith(prefix))?.focus();
+                visible.find(item => item.textContent.toLocaleLowerCase().startsWith(prefix))?.focus();
             }
         });
     };

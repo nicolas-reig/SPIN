@@ -137,6 +137,23 @@ final class Store
         return HumanFiles::filename($value);
     }
 
+    private static function validStableId(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/^[a-f0-9]{32}$/D', $value) === 1;
+    }
+
+    private static function exhibitRelationships(mixed $entries): array
+    {
+        $links = [];
+        foreach (is_array($entries) ? $entries : [] as $entry) {
+            $id = is_array($entry) ? ($entry['targetId'] ?? null) : null;
+            if (!self::validStableId($id) || isset($links[$id])) continue;
+            $description = $entry['description'] ?? '';
+            $links[$id] = ['targetId' => $id, 'description' => is_string($description) ? $description : ''];
+        }
+        return array_values($links);
+    }
+
     public static function requestId(mixed $value): string
     {
         if (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{8,80}$/D', $value)) {
@@ -456,10 +473,21 @@ final class Store
         $floorIds = array_column($floors, 'id');
         $exhibits = [];
         $contentParts = [];
+        $stableIds = [];
         foreach ($this->exhibitDirectories() as $id) {
             $path = $this->path($this->exhibits, $id . '/.exhibit.json');
             $raw = is_file($path) ? file_get_contents($path) : '';
             $meta = $this->readJson($path);
+            $stableId = $meta['id'] ?? null;
+            if ($stableId === null || $stableId === '') {
+                $stableId = $meta['id'] = bin2hex(random_bytes(16));
+                $this->assignStableId($path, $raw ?: '', $meta);
+                $raw = file_get_contents($path);
+            }
+            if (!self::validStableId($stableId) || isset($stableIds[$stableId])) {
+                throw new ApiError('invalidMetadata', 503);
+            }
+            $stableIds[$stableId] = true;
             $assignedFloor = isset($meta['floor']) ? (string)$meta['floor'] : null;
             $floorId = in_array($assignedFloor, $floorIds, true) ? $assignedFloor : null;
             $models = [];
@@ -492,6 +520,7 @@ final class Store
             $focusKey = isset($focus['placement']) ? self::focusKey($floorId, $transform, $models, $assetRevisions) : null;
             $exhibits[] = [
                 'id' => $id,
+                'stableId' => $stableId,
                 'name' => $id,
                 'floorId' => $floorId,
                 'status' => in_array($meta['status'] ?? null, ['ok', 'problem', 'retired'], true) ? $meta['status'] : 'ok',
@@ -504,6 +533,7 @@ final class Store
                 'focusDirection' => $focusKey !== null && $focusKey === $focus['placement']
                     ? self::focusDirection($focus['direction'] ?? null) : null,
                 'revision' => $revision,
+                'linkedExhibits' => self::exhibitRelationships($meta['linkedExhibits'] ?? []),
                 ...$content
             ];
             $structureParts[] = 'exhibit:' . $id . ':' . $revision;
@@ -521,6 +551,19 @@ final class Store
             'exhibits' => $exhibits,
             'assets' => $assets
         ];
+    }
+
+    private function assignStableId(string $path, string $raw, array $meta): void
+    {
+        $object = $raw === '' ? null : json_decode($raw, false, 128, JSON_THROW_ON_ERROR);
+        if ($object instanceof stdClass && !property_exists($object, 'id')) {
+            // Leave hand-edited fields and JSON shapes intact when first opening an exhibit.
+            $fields = substr(ltrim($raw), 1);
+            $separator = str_starts_with(ltrim($fields), '}') ? '' : ',';
+            $this->write($path, "{\n    \"id\": \"" . $meta['id'] . '"' . $separator . $fields);
+        } else {
+            $this->writeJson($path, $object instanceof stdClass ? array_replace((array)$object, ['id' => $meta['id']]) : $meta);
+        }
     }
 
     private function exhibitMeta(array $record, array $floorIds, array $modelIds, string $signature): array
@@ -585,6 +628,7 @@ final class Store
         $operations = [];
         $seen = [];
         $joined = [];
+        $stableIds = array_column($snapshot['exhibits'], 'stableId', 'id');
         $names = array_column($snapshot['exhibits'], 'name', 'id');
         foreach ($changes as $change) {
             $kind = $change['kind'] ?? '';
@@ -635,6 +679,7 @@ final class Store
             if (!is_array($sources) || !array_is_list($sources) || count($sources) > 299) throw new ApiError('invalidInput');
             if ($sources && $old && ($change['contentTag'] ?? null) !== $old['contentTag']) throw new ApiError('conflict', 409);
             $sourcePaths = [];
+            $relationships = $old['linkedExhibits'] ?? [];
             foreach ($sources as $source) {
                 if (!is_array($source)) throw new ApiError('invalidInput');
                 $sourceId = self::exhibitId($source['id'] ?? null);
@@ -645,8 +690,11 @@ final class Store
                     ($source['contentTag'] ?? null) !== $current['contentTag']) throw new ApiError('conflict', 409);
                 $joined[$sourceId] = $id;
                 $sourcePaths[] = $this->path($this->exhibits, $sourceId);
+                array_push($relationships, ...$current['linkedExhibits']);
             }
             $meta = $this->exhibitMeta($record, $floorIds, $modelIds, $signature);
+            $meta['id'] = $stableIds[$id] ??= bin2hex(random_bytes(16));
+            if ($relationships) $meta['linkedExhibits'] = self::exhibitRelationships($relationships);
             $floor = $meta['floor'] === null ? null : (string)$meta['floor'];
             $focusKey = self::focusKey($floor, $meta['transform'], $meta['models'], $assetRevisions);
             $direction = self::focusDirection($focusDirections[$id] ?? null);
@@ -697,6 +745,56 @@ final class Store
             if ($sources) (new JoinFiles($this->files))->merge($path, $original, $final, $sources);
         }
         foreach ($staged as [$path, , $final]) $this->files->move($path, $final);
+        if ($joined) {
+            $redirects = [];
+            foreach ($joined as $source => $target) $redirects[$stableIds[$source]] = $stableIds[$target];
+            $this->redirectExhibitRelationships($redirects);
+        }
+    }
+
+    private function redirectExhibitRelationships(array $redirects): void
+    {
+        foreach ($this->exhibitDirectories() as $id) {
+            $path = $this->path($this->exhibits, $id . '/.exhibit.json');
+            $meta = (array)json_decode(file_get_contents($path), false, 128, JSON_THROW_ON_ERROR);
+            $before = self::exhibitRelationships(array_map(fn($link) => (array)$link, (array)($meta['linkedExhibits'] ?? [])));
+            $links = [];
+            foreach ($before as $link) {
+                $link['targetId'] = $redirects[$link['targetId']] ?? $link['targetId'];
+                if ($link['targetId'] !== $meta['id']) $links[] = $link;
+            }
+            if ($links !== $before) {
+                $meta['linkedExhibits'] = self::exhibitRelationships($links);
+                $this->writeJson($path, $meta);
+            }
+        }
+    }
+
+    private function saveExhibitRelationship(array $source, array $exhibits, array $payload, string $action): void
+    {
+        if (($payload['baseRevision'] ?? null) !== $source['revision']) throw new ApiError('conflict', 409);
+        $links = array_column($source['linkedExhibits'], null, 'targetId');
+        $previous = $payload['linkId'] ?? null;
+        if ($previous !== null && (!self::validStableId($previous) || !isset($links[$previous]))) {
+            throw new ApiError('notFound', 404);
+        }
+        if ($action === 'deleteExhibitLink') {
+            if ($previous === null) throw new ApiError('invalidId');
+            unset($links[$previous]);
+        } else {
+            $target = $payload['targetId'] ?? null;
+            if (!self::validStableId($target) || $source['stableId'] === $target ||
+                !in_array($target, array_column($exhibits, 'stableId'), true)) {
+                throw new ApiError('invalidExhibitLink');
+            }
+            if ($target !== $previous && isset($links[$target])) throw new ApiError('duplicateExhibitLink', 409);
+            if ($target !== $previous && $previous !== null) unset($links[$previous]);
+            $links[$target] = ['targetId' => $target, 'description' => self::text($payload['description'] ?? '', 1000, false)];
+        }
+        $path = $this->path($this->exhibits, $source['id'] . '/.exhibit.json');
+        $meta = (array)json_decode(file_get_contents($path), false, 128, JSON_THROW_ON_ERROR);
+        $meta['linkedExhibits'] = array_values($links);
+        $this->writeJson($path, $meta);
     }
 
     public function mutate(array $payload, array $uploads = []): array
@@ -704,7 +802,8 @@ final class Store
         self::requestId($payload['requestId'] ?? null);
         $action = $payload['action'] ?? '';
         if (!is_string($action)) throw new ApiError('invalidInput');
-        $signed = !in_array($action, ['status', 'putLink', 'deleteLink'], true);
+        $relationship = in_array($action, ['putExhibitLink', 'deleteExhibitLink'], true);
+        $signed = !$relationship && !in_array($action, ['status', 'putLink', 'deleteLink'], true);
         $signature = $signed ? self::signature($payload['signature'] ?? null) : '';
         if (array_key_exists('targets', $payload)) {
             return $this->lock(fn() => $this->addBatchContent($payload, $signature, $uploads));
@@ -714,7 +813,7 @@ final class Store
         if ($action === 'structure' && $requests->wasApplied($payload['requestId'], $fingerprint)) {
             return ['saved' => true, 'requestId' => $payload['requestId'], 'snapshot' => $this->snapshot()];
         }
-        $result = $this->lock(function () use ($payload, $action, $signature, $uploads) {
+        $result = $this->lock(function () use ($payload, $action, $signature, $uploads, $relationship) {
             $snapshot = $this->snapshot();
             if ($action === 'structure') {
                 $this->structure($payload, $snapshot, $signature);
@@ -724,7 +823,8 @@ final class Store
                 if (!$record) {
                     throw new ApiError('notFound', 404);
                 }
-                $this->mutateExhibit($id, $record, $payload, $action, $signature, $uploads);
+                if ($relationship) $this->saveExhibitRelationship($record, $snapshot['exhibits'], $payload, $action);
+                else $this->mutateExhibit($id, $record, $payload, $action, $signature, $uploads);
             }
             return ['saved' => true, 'requestId' => $payload['requestId'], 'snapshot' => $this->snapshot()];
         });

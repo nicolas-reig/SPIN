@@ -15,7 +15,7 @@ try {
     $expectedTransform = ['position' => [-39.873375, -.000001, 0], 'rotation' => [-1.234568, 1.234568, 0], 'scale' => [1.123457, -1.123457, 0]];
     $rawView = ['position' => [1.123456789, 4, 2], 'target' => [.123456789, 0, 0], 'span' => 6.123456789];
     $expectedView = ['position' => [1.123457, 4, 2], 'target' => [.123457, 0, 0], 'span' => 6.123457];
-    $record = ['floor' => 4, 'transform' => $rawTransform, 'models' => [['model' => 'HardwareModels/Test.glb', 'transform' => $rawTransform]], 'views' => ['3D' => $rawView]];
+    $record = ['id' => str_repeat('a', 32), 'floor' => 4, 'transform' => $rawTransform, 'models' => [['model' => 'HardwareModels/Test.glb', 'transform' => $rawTransform]], 'views' => ['3D' => $rawView]];
     $raw = testJson($record);
     testWrite($path, $raw);
     testWrite($assets . '/Floors/.floors.json', testJson(['4' => ['views' => ['2D' => $rawView]]]));

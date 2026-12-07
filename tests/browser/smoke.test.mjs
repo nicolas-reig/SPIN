@@ -18,9 +18,12 @@ before(async () => {
 });
 
 after(async () => {
-    await browser?.close();
-    await installation?.cleanup();
-});
+    try {
+        await browser?.close();
+    } finally {
+        await installation?.cleanup();
+    }
+}, { timeout: 45_000 });
 
 test('status menu opens after replacing an animated inspector', { timeout: 30000 }, async () => {
     const audit = { requests: [], blockedWrites: [], errors: [] };

@@ -1,10 +1,36 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
 import { installTransport, TEST_ORIGIN } from '../visual/transport.mjs';
+
+let browser;
+before(async () => {
+    browser = await chromium.launch({
+        args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+        ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+    });
+}, { timeout: 45_000 });
+after(() => browser?.close(), { timeout: 45_000 });
+
+async function openExhibitPage(t, viewport) {
+    const context = await browser.newContext({ viewport, locale: 'en-GB', reducedMotion: 'reduce' });
+    let installation;
+    t.after(async () => {
+        try {
+            await context.close();
+        } finally {
+            await installation?.cleanup();
+        }
+    }, { timeout: 45_000 });
+    installation = await syntheticInstallation();
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    await installTransport(context, installation.app, audit);
+    await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+    return { installation, audit, page: await context.newPage() };
+}
 
 function waitForPrefix(page, selector, short) {
     return page.waitForFunction(({ selector, short }) => {
@@ -13,21 +39,23 @@ function waitForPrefix(page, selector, short) {
     }, { selector, short });
 }
 
+async function resizeInspector(page, limit) {
+    const resize = page.locator('#resizer');
+    const { x, y, width, height } = await resize.boundingBox();
+    const current = Number(await resize.getAttribute('aria-valuenow'));
+    const target = Number(await resize.getAttribute(`aria-value${limit}`));
+    const centerX = x + width / 2;
+    const centerY = y + height / 2;
+    await page.mouse.move(centerX, centerY);
+    await page.mouse.down();
+    await page.mouse.move(centerX + current - target, centerY);
+    await page.mouse.up();
+}
+
 test('exhibit labels give up their group prefix before wrapping and restore it on resize', { timeout: 120000 }, async t => {
-    const installation = await syntheticInstallation();
-    t.after(() => installation.cleanup());
+    const { installation, audit, page } = await openExhibitPage(t, { width: 1600, height: 1000 });
     const name = 'Immersive Technology Collection - Hologram';
     await mkdir(path.join(installation.root, 'Exponate', name));
-    const browser = await chromium.launch({
-        args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-        ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
-    });
-    t.after(() => browser.close());
-    const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'en-GB', reducedMotion: 'reduce' });
-    const audit = { requests: [], blockedWrites: [], errors: [] };
-    await installTransport(context, installation.app, audit);
-    await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
-    const page = await context.newPage();
     await page.goto(TEST_ORIGIN + '/index.html?webgl=1');
 
     const row = '[data-select=' + JSON.stringify(name) + ']';
@@ -41,20 +69,17 @@ test('exhibit labels give up their group prefix before wrapping and restore it o
         element.getBoundingClientRect().height <= parseFloat(getComputedStyle(element).lineHeight) + 1
     ), 'the suffix fits without wrapping');
 
-    const resize = page.locator('#resizer');
-    const max = Number(await resize.getAttribute('aria-valuemax'));
-    const width = Number(await resize.getAttribute('aria-valuenow'));
-    for (let current = width; current < max; current += 24) await resize.press('ArrowLeft');
+    await resizeInspector(page, 'max');
     await waitForPrefix(page, inspectorPrefix, false);
-    for (let current = max; current > 320; current -= 24) await resize.press('ArrowRight');
+    await resizeInspector(page, 'min');
     await waitForPrefix(page, inspectorPrefix, true);
 
     await page.locator('#search').fill('Immersive Technology Collection');
     assert(await page.locator(row).isVisible(), 'search still uses the full exhibit name');
     // Check editing from a fresh page so pending resize and search scrolls cannot dismiss the menu.
     await page.goto(TEST_ORIGIN + '/index.html?webgl=1');
-    await page.locator('#sidebar .app-menu summary').click();
-    await page.locator('.floating-popover [data-action="enterEdit"]').click();
+    await page.locator('#sidebar .app-menu summary').press('Enter');
+    await page.locator('.app-menu-popover.floating-popover [data-action="enterEdit"]').press('Enter');
     await page.locator(row).press('Enter');
     await waitForPrefix(page, inspectorPrefix, true);
     await waitForPrefix(page, row + ' + .exhibit-label .exhibit-name-prefix', true);
@@ -65,19 +90,9 @@ test('exhibit labels give up their group prefix before wrapping and restore it o
 });
 
 test('Shift-click adds the exhibits in a collapsed area in both modes', { timeout: 60000 }, async t => {
-    const installation = await syntheticInstallation();
-    t.after(() => installation.cleanup());
+    const { installation, audit, page } = await openExhibitPage(t, { width: 1440, height: 1000 });
     const names = ['Showroom - Model A', 'Showroom - Model B', 'Showroom - Brochure', 'Another exhibit'];
     for (const name of names) await mkdir(path.join(installation.root, 'Exponate', name));
-    const browser = await chromium.launch({
-        args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-        ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
-    });
-    t.after(() => browser.close());
-    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
-    const audit = { requests: [], blockedWrites: [], errors: [] };
-    await installTransport(context, installation.app, audit);
-    const page = await context.newPage();
     await page.goto(TEST_ORIGIN + '/index.html?webgl=1');
     const heading = page.locator('[data-exhibit-group="showroom"] summary');
     const pressed = () => page.locator('#exhibit-list [data-select][aria-pressed=true]').evaluateAll(rows => rows.map(row => row.dataset.select).sort());
@@ -94,8 +109,8 @@ test('Shift-click adds the exhibits in a collapsed area in both modes', { timeou
     assert.deepEqual(await pressed(), [...names].sort());
 
     await other.click();
-    await page.locator('#sidebar .app-menu summary').click();
-    await page.locator('[data-action="enterEdit"]').click();
+    await page.locator('#sidebar .app-menu summary').press('Enter');
+    await page.locator('.app-menu-popover.floating-popover [data-action="enterEdit"]').press('Enter');
     await page.locator('#search').fill('Showroom - Model');
     await heading.click({ modifiers: ['Shift'] });
     assert.deepEqual(await pressed(), names.slice(0, 2));

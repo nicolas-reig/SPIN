@@ -13,7 +13,7 @@ test('the first app menu option opens a new GitHub issue from desktop and mobile
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
         ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
     });
-    t.after(() => browser.close());
+    t.after(() => browser.close(), { timeout: 45_000 });
     const issueUrl = 'https://github.com/nicolas-reig/SPIN/issues/new';
     for (const [language, viewport, menuLabels] of [
         ['en', { width: 1440, height: 1000 }, ['Contact', 'Settings', 'Edit mode']],
@@ -76,7 +76,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
         ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
     });
-    t.after(() => browser.close());
+    t.after(() => browser.close(), { timeout: 45_000 });
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
     const audit = { requests: [], blockedWrites: [], errors: [] };
     await installTransport(context, installation.app, audit);

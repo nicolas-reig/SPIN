@@ -36,7 +36,7 @@ test('the first app menu option opens a new GitHub issue from desktop and mobile
             await menu.waitFor();
             assert.deepEqual(await menu.locator('.menu-action').allTextContents(), menuLabels);
             const contact = menu.getByRole('link', { name: menuLabels[0], exact: true });
-            assert.equal(await contact.locator('[data-lucide="link"]').count(), 1);
+            assert.equal(await contact.locator('[data-lucide="user-round-arrow-up-right"]').count(), 1);
             if (!mobile) {
                 await page.keyboard.press('End');
                 await page.keyboard.press('Home');

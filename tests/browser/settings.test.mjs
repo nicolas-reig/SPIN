@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
 import { installTransport, TEST_ORIGIN } from '../visual/transport.mjs';
 
-test('the third app menu option opens a new GitHub issue from desktop and mobile', { timeout: 120000 }, async t => {
+test('the first app menu option opens a new GitHub issue from desktop and mobile', { timeout: 120000 }, async t => {
     const installation = await syntheticInstallation();
     t.after(() => installation.cleanup());
     const browser = await chromium.launch({
@@ -16,8 +16,8 @@ test('the third app menu option opens a new GitHub issue from desktop and mobile
     t.after(() => browser.close());
     const issueUrl = 'https://github.com/nicolas-reig/SPIN/issues/new';
     for (const [language, viewport, menuLabels] of [
-        ['en', { width: 1440, height: 1000 }, ['Settings', 'Edit mode', 'Contact']],
-        ['de', { width: 390, height: 844 }, ['Einstellungen', 'Bearbeitungsmodus', 'Kontakt']]
+        ['en', { width: 1440, height: 1000 }, ['Contact', 'Settings', 'Edit mode']],
+        ['de', { width: 390, height: 844 }, ['Kontakt', 'Einstellungen', 'Bearbeitungsmodus']]
     ]) {
         const mobile = viewport.width < 861;
         const context = await browser.newContext({ viewport, hasTouch: mobile, reducedMotion: 'reduce' });
@@ -35,9 +35,11 @@ test('the third app menu option opens a new GitHub issue from desktop and mobile
             const menu = page.locator('.app-menu-popover.floating-popover');
             await menu.waitFor();
             assert.deepEqual(await menu.locator('.menu-action').allTextContents(), menuLabels);
-            const contact = menu.getByRole('link', { name: menuLabels[2], exact: true });
+            const contact = menu.getByRole('link', { name: menuLabels[0], exact: true });
+            assert.equal(await contact.locator('[data-lucide="link"]').count(), 1);
             if (!mobile) {
                 await page.keyboard.press('End');
+                await page.keyboard.press('Home');
                 assert.equal(await contact.evaluate(link => link === document.activeElement), true);
             }
             const appUrl = page.url();

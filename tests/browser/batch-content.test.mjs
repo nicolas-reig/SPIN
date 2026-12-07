@@ -136,14 +136,27 @@ test('documentation groups by scheme and keeps search and inline edits usable', 
 
         for (const width of [1440, 820, 390]) {
             await page.setViewportSize({ width, height: 1000 });
+            if (width <= 860 && await page.locator('body').getAttribute('data-view') !== 'detail') {
+                await page.locator('[data-action="view:detail"]').click();
+            }
+            await heading('https').waitFor();
             const offsets = await heading('https').evaluate(summary => {
+                const header = summary.getBoundingClientRect();
                 const chevron = summary.querySelector('.disclosure-icon').getBoundingClientRect();
                 const count = summary.querySelector('.link-group-count').getBoundingClientRect();
-                const link = summary.parentElement.querySelector('.document-open').getBoundingClientRect();
-                return { left: chevron.left - link.left, right: count.right - link.right };
+                const card = summary.parentElement.querySelector('.link-card').getBoundingClientRect();
+                return {
+                    cardWidth: card.width,
+                    headerLeft: header.left - card.left,
+                    headerRight: header.right - card.right,
+                    chevronLeft: chevron.left - card.left,
+                    countRight: count.right - card.right
+                };
             });
-            assert.ok(Math.abs(offsets.left) < 1, `Section left inset at ${width}px: ${offsets.left}`);
-            assert.ok(Math.abs(offsets.right) < 1, `Section right inset at ${width}px: ${offsets.right}`);
+            assert.ok(offsets.cardWidth > 0, `The card is visible at ${width}px`);
+            for (const edge of ['headerLeft', 'headerRight', 'chevronLeft', 'countRight']) {
+                assert.ok(Math.abs(offsets[edge]) < 1, `Section ${edge} at ${width}px: ${offsets[edge]}`);
+            }
         }
         await page.setViewportSize({ width: 1440, height: 1000 });
 

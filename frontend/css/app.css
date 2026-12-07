@@ -1429,11 +1429,10 @@ button.map-top-circle {
     box-shadow: 0 1px 5px #17232f30;
 }
 
-.link-group { --link-card-inset: 16px; }
-.link-group > summary { padding-inline: var(--link-card-inset); }
+#link-results :is(.link-group > summary, .linked-exhibits-heading) { padding-inline: 0; }
 
 .link-card {
-    padding: 10px var(--link-card-inset);
+    padding: 10px 16px;
     margin-bottom: 10px;
 }
 
@@ -1892,7 +1891,7 @@ dialog::backdrop {
 
     .note,
     .composer,
-    .link-group {
+    #link-results {
         max-width: 680px;
         width: 100%;
         margin-left: auto;

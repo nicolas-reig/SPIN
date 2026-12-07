@@ -156,7 +156,7 @@ const wallEditor = new WallEditor({
         map.setWalls(walls().map(wall => wall.id === wallPreview?.id ? wallPreview : wall));
     },
     persist: () => { persistEdit(); updateMap(); },
-    commit: (items, rebuild = true) => {
+    commit: (items, { rebuild = true, origin = 'other' } = {}) => {
         const current = floor();
         if (!wallEditing || !current || current.wallsInvalid) return;
         applyEdit(state => {
@@ -167,15 +167,15 @@ const wallEditor = new WallEditor({
                 revision: previous ? previous.revision : current.wallsRevision ?? null,
                 walls: items
             };
-        }, { rebuild, updateList: rebuild });
+        }, { rebuild, updateList: rebuild, origin });
         const add = $('[data-action=newWall]');
         if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
     },
-    render: ({ showDetail = false } = {}) => {
+    render: ({ showDetail = false, origin = 'other' } = {}) => {
         renderList();
         const add = $('[data-action=newWall]');
         if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
-        renderInspector();
+        renderInspector({ origin });
         if (showDetail) setView('detail');
         renderEditBar();
         wallEditor.draw();
@@ -202,7 +202,7 @@ function hasInspector() {
     return Boolean(currentFloor && !currentFloor.wallsInvalid && wallEditor.wall() && !hiddenDraft);
 }
 
-function switchWallEditor(active) {
+function switchWallEditor(active, origin) {
     if (!edit || editSave?.saving || creation || editConflict) return;
     wallEditor.adoptDraft();
     map?.cancelTransform();
@@ -211,7 +211,7 @@ function switchWallEditor(active) {
     wallEditing = active;
     wallQuery = '';
     if (active) mapMode = 'top';
-    render();
+    render({ origin });
     syncEditTools();
     setView('detail');
     persistEdit();
@@ -751,9 +751,9 @@ function renderList() {
     fitSidebar();
 }
 
-function clearContentSelection() {
+function clearContentSelection({ origin } = {}) {
     const wasDetail = view === 'detail';
-    select(null);
+    select(null, 0, false, false, origin);
     if (wasDetail) setView('list');
     $('#search')?.focus({ preventScroll: true });
 }
@@ -1035,6 +1035,7 @@ function linkHTML(link, source = null) {
 
 function renderInspector({ origin = 'other', focusSelection = false, replaceSelection = false } = {}) {
     const visible = hasInspector();
+    const animateSidebar = !$('#sidebar .active-filters:not([hidden])');
     document.body.classList.toggle('inspector-hidden', !visible);
     $('#inspector').inert = !visible || Boolean(editSave?.saving);
     $('#inspector').setAttribute('aria-hidden', String(!visible));
@@ -1042,14 +1043,15 @@ function renderInspector({ origin = 'other', focusSelection = false, replaceSele
     $('#resizer').setAttribute('aria-hidden', String(!visible));
     if (!visible) {
         inspectorNavigation.reset();
-        panelMotion.update(null, [], { origin });
+        panelMotion.update(null, [], { origin, animateSidebar });
         if (view === 'detail') setView('map');
         renderMobile();
         return;
     }
-    const ids = creationOpen || editConflict?.open || wallActive() ? [] : [...selectionIds()];
-    const purpose = creationOpen ? 'create' : editConflict?.open ? 'conflict' : wallActive() ? 'walls' : isContentBatch() ? 'batch-content' : 'exhibit';
-    const context = inspectorContext(ids.map(id => ({ id })), purpose);
+    const purpose = creationOpen ? 'create' : editConflict?.open ? 'conflict' : wallActive() ? 'walls' : edit ? 'exhibit' : 'service';
+    const ids = purpose === 'exhibit' || purpose === 'service' ? [...selectionIds()] : [];
+    const records = purpose === 'walls' ? [wallEditor.wall()] : ids.map(id => ({ id }));
+    const context = inspectorContext(records, purpose);
     const sameContext = context === panelMotion.context;
     const navigation = sameContext ? inspectorNavigation.capture() : null;
     panelMotion.prepare(context, ids, { replace: replaceSelection });
@@ -1057,7 +1059,6 @@ function renderInspector({ origin = 'other', focusSelection = false, replaceSele
     renderInspectorEditActions();
     if (edit && !wallEditing && !creationOpen && !editConflict?.open) inspectorNavigation.update(editSelection, hardwareSelection, { previous: navigation, focus: focusSelection });
     else inspectorNavigation.reset();
-    const animateSidebar = !$('#sidebar .active-filters:not([hidden])');
     if (panelMotion.update(context, ids, { origin, replace: replaceSelection, animateSidebar })) {
         const title = $('#inspector h1')?.textContent;
         const message = `${t('detail')}: ${title}`;
@@ -2092,9 +2093,9 @@ function deleteLink(id, relationship) {
     });
 }
 
-function enterEdit() {
+function enterEdit({ origin } = {}) {
     if (edit) return;
-    if (recoverableEdit) { recoverEdit(); return; }
+    if (recoverableEdit) { recoverEdit({ origin }); return; }
     edit = new EditSession(snapshot);
     hardwareSelection = [];
     editSelection = new Set(selected ? [selected] : []);
@@ -2104,7 +2105,7 @@ function enterEdit() {
     editConflict = null;
     gizmo = 'combined';
     persistEdit();
-    render();
+    render({ origin });
 }
 
 function syncEditTools() {
@@ -2492,7 +2493,7 @@ function commitCreation() {
     }
 }
 
-function cancelCreation() {
+function cancelCreation({ origin } = {}) {
     if (!creation) return;
     const previous = creation;
     creation = null;
@@ -2500,7 +2501,7 @@ function cancelCreation() {
     selected = data().exhibits.some(record => record.id === previous.previousSelected) ? previous.previousSelected : null;
     editSelection = new Set(previous.previousSelection || (selected ? [selected] : []));
     floorId = data().floors.some(record => record.id === previous.previousFloor) ? previous.previousFloor : floorId;
-    changed();
+    changed(origin);
 }
 
 async function addHardware(model) {
@@ -2914,7 +2915,7 @@ function recoverDraft() {
     } catch { saveDraftCategory('edit', null); }
 }
 
-function recoverEdit() {
+function recoverEdit({ origin } = {}) {
     const saved = recoverableEdit;
     if (!saved) return;
     edit = new EditSession(saved.base);
@@ -2940,7 +2941,7 @@ function recoverEdit() {
     snap = Boolean(saved.snap);
     editSave = saved.signature ? { signature: saved.signature, requestId: saved.requestId || '', signing: false, saving: false } : null;
     recoverableEdit = null;
-    changed();
+    changed(origin);
     announce(t('editsRestored'));
 }
 
@@ -2991,17 +2992,17 @@ function renameWall() {
 }
 
 const actions = {
-    'wallEditor:on': () => switchWallEditor(true),
-    'wallEditor:off': () => switchWallEditor(false),
-    newWall: () => {
+    'wallEditor:on': ({ origin }) => switchWallEditor(true, origin),
+    'wallEditor:off': ({ origin }) => switchWallEditor(false, origin),
+    newWall: ({ origin } = {}) => {
         if (!wallActive() || !floor() || floor().wallsInvalid || editSave?.saving) return;
-        wallEditor.command('new');
+        wallEditor.command('new', { origin });
     },
     'wallTool:wall': () => selectWallTool('wall'),
     'wallTool:door': () => selectWallTool('door'),
     renameWall,
-    removeWall: () => {
-        if (wallActive() && !editSave?.saving) wallEditor.command('remove');
+    removeWall: ({ origin }) => {
+        if (wallActive() && !editSave?.saving) wallEditor.command('remove', { origin });
     },
     settings: () => {
         const url = new URL('settings.html', location.href);
@@ -3026,7 +3027,7 @@ const actions = {
     renameExhibit,
     cancelJoin: () => select(selected),
     joinExhibits: openJoinSelection,
-    cancelConflict: () => { editConflict.open = false; renderInspector(); renderMapUI(); syncEditTools(); },
+    cancelConflict: ({ origin } = {}) => { editConflict.open = false; renderInspector({ origin }); renderMapUI(); syncEditTools(); },
     cancelSignature: () => {
         drafts[composerKey()].signing = false;
         persistDrafts();
@@ -3080,6 +3081,11 @@ $('#inspector').addEventListener('toggle', event => {
     }
 }, true);
 
+function interactionOrigin(element) {
+    const panel = element.closest('#sidebar, #inspector');
+    return panel?.id === 'sidebar' ? 'sidebar' : panel ? 'inspector' : 'other';
+}
+
 document.addEventListener('click', async event => {
     const groupHeading = event.target.closest('#exhibit-list summary[data-group-toggle]');
     if (groupHeading) {
@@ -3099,10 +3105,10 @@ document.addEventListener('click', async event => {
     }
     const element = event.target.closest('button,[data-select]');
     if (!element) return;
-    const origin = element.closest('#sidebar, #editbar') ? 'sidebar' : element.closest('#inspector') ? 'inspector' : 'other';
+    const origin = interactionOrigin(element);
     try {
         if (element.dataset.wallSidebar) {
-            wallEditor.select(element.dataset.wallSidebar);
+            wallEditor.select(element.dataset.wallSidebar, origin);
             setView('detail');
             return;
         }
@@ -3186,8 +3192,9 @@ document.addEventListener('click', async event => {
         }
         const action = element.dataset.action;
         if (action?.startsWith('view:')) { setView(action.split(':')[1]); return; }
-        if (['newExhibit', 'editExhibit', 'undo', 'redo', 'saveExit'].includes(action)) await actions[action]({ origin });
-        else if (actions[action]) await actions[action]();
+        if (['newExhibit', 'newWall', 'editExhibit', 'enterEdit', 'wallEditor:on', 'wallEditor:off', 'removeWall', 'undo', 'redo', 'saveExit'].includes(action)) {
+            await actions[action]({ origin });
+        } else if (actions[action]) await actions[action]();
     } catch (error) {
         announce(errorText(error));
     }
@@ -3228,28 +3235,29 @@ document.addEventListener('keydown', async event => {
     }
     if (!typing && edit && !wallEditing && map?.transformKey(event)) { event.preventDefault(); return; }
     if (event.key === 'Escape') {
+        const origin = interactionOrigin(event.target);
         if (map?.cancelTransform()) { event.preventDefault(); return; }
         if (editSave?.signing) { event.preventDefault(); cancelEditSignature(); return; }
         if (wallActive() && !typing && !editConflict?.open) {
             event.preventDefault();
             if (wallEditor.cancelGesture()) return;
-            if (wallEditor.draft || wallEditor.drawing) wallEditor.command('cancel');
-            else wallEditor.select(null);
+            if (wallEditor.draft || wallEditor.drawing) wallEditor.command('cancel', { origin });
+            else wallEditor.select(null, origin);
             return;
         }
-        if (creationOpen) { event.preventDefault(); cancelCreation(); return; }
-        if (editConflict?.open) { event.preventDefault(); actions.cancelConflict(); return; }
+        if (creationOpen) { event.preventDefault(); cancelCreation({ origin }); return; }
+        if (editConflict?.open) { event.preventDefault(); actions.cancelConflict({ origin }); return; }
         if (edit && gizmo) { event.preventDefault(); gizmo = ''; syncEditTools(); renderMapUI(); return; }
         if (!typing && !event.target.closest('.status-picker, .selection-menu')) {
-            if (isContentBatch()) clearContentSelection();
-            else select(null);
+            if (isContentBatch()) clearContentSelection({ origin });
+            else select(null, 0, false, false, origin);
         }
     }
     if (edit && !typing && !editSave?.saving) {
         const key = event.key.toLowerCase();
         if ((event.metaKey || event.ctrlKey) && ['z', 'y'].includes(key)) {
             event.preventDefault();
-            actions[key === 'y' || event.shiftKey ? 'redo' : 'undo']({ origin: event.target.closest('#sidebar, #editbar') ? 'sidebar' : 'other' });
+            actions[key === 'y' || event.shiftKey ? 'redo' : 'undo']({ origin: interactionOrigin(event.target) });
         } else if (!wallEditing && !event.metaKey && !event.ctrlKey && !event.altKey && ['g', 'r', 's'].includes(key)) {
             event.preventDefault();
             const tool = { g: 'translate', r: 'rotate', s: 'scale' }[key];
@@ -3261,7 +3269,7 @@ document.addEventListener('keydown', async event => {
     }
     if (event.target.matches('[data-select]') && ['Enter', ' '].includes(event.key)) {
         event.preventDefault();
-        select(event.target.dataset.select, 0, event.shiftKey, false, 'sidebar');
+        select(event.target.dataset.select, 0, event.shiftKey, false, interactionOrigin(event.target));
     }
 });
 

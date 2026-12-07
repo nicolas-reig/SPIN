@@ -101,7 +101,7 @@
      }
 
      transition(context, exhibits, { replace = false } = {}) {
-@@ -155,7 +181,7 @@
+@@ -166,7 +192,7 @@
          // A rapid next selection continues the partially arrived previous panel
          // underneath the new one, instead of teleporting its content into place.
          if (this.right.active) {
@@ -110,7 +110,7 @@
              if (transition === 'replace') snapshot.arrival = continuation;
              else snapshot.motion = continuation;
              continuation.move(0, this.right.state());
-@@ -220,7 +246,7 @@
+@@ -231,7 +257,7 @@
          if (context === null) {
              this.clearSnapshots();
              if (wasOpen) {
@@ -119,8 +119,8 @@
                  else this.right.cancel(this.distance);
              }
              this.displayed = false;
-@@ -240,13 +266,13 @@
-                     this.right.cancel(0);
+@@ -252,13 +278,13 @@
+                     this.clearStackSnapshots();
                      this.removalInert ??= this.inspector.inert; this.inspector.inert = true;
                      const outgoing = this.preparedSnapshot, initial = outgoing.motion?.state() || { position: 0, velocity: 0 };
 -                    outgoing.motion ??= inspectorSpring([outgoing.node], { name: 'inspector-underlay-spring' });
@@ -136,17 +136,15 @@
                              name: 'inspector-retract-spring', onRest: () => this.removeSnapshot(outgoing)
                          });
                          outgoing.motion.move(this.distance, { position: 0, velocity: 0 });
-@@ -254,9 +280,7 @@
-                     this.enter({ fresh: true });
-                 } else if (transition === 'enter') this.enter({ fresh: exhibits.length > 1 });
-             }
--            if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
--                this.left.move(0, { position: 0, velocity: 365 / sidebarTimeScale });
--            }
-+            if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) this.nudgeSidebar();
-             this.displayed = true;
-             this.pending = false;
+@@ -271,7 +297,7 @@
              this.visibleContext = context;
+         }
+         if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
+-            this.left.move(0, { position: 0, velocity: 365 / sidebarTimeScale });
++            this.nudgeSidebar();
+         }
+         return changed && context !== null;
+     }
 --- a/frontend/js/spring.js
 +++ b/frontend/js/spring.js
 @@ -1,11 +1,10 @@

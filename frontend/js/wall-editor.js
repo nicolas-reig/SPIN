@@ -37,13 +37,13 @@ export class WallEditor {
         return this.draft || this.walls().find(wall => wall.id === this.selected);
     }
 
-    select(id) {
+    select(id, origin = 'other') {
         if (this.draft) return;
         this.cancelGesture();
         this.selected = id || null;
         this.drawing = null;
         this.stroke = null;
-        this.render();
+        this.render({ origin });
     }
 
     setInverted(inverted) {
@@ -121,7 +121,7 @@ export class WallEditor {
         });
     }
 
-    command(command, point = null) {
+    command(command, { point = null, origin = 'other' } = {}) {
         const wall = this.wall();
         if (command === 'new') {
             if (this.draft || this.walls().length >= 100) return;
@@ -131,18 +131,18 @@ export class WallEditor {
             this.selected = null;
             this.draft = { id: 'wall-' + uid(), name: t('wall') + ' ' + number, ...wallDefaults, nodes: point ? [wallNode(point)] : [], doors: [] };
             this.tool = 'wall';
-            this.render({ showDetail: point === null });
+            this.render({ showDetail: point === null, origin });
         } else if (command === 'closePath' && this.drawing && wall?.nodes.length >= 3) {
             this.drawing = null;
             this.update(item => { item.closed = true; });
         } else if (command === 'cancel') {
             this.draft = null;
             this.drawing = null;
-            this.render();
+            this.render({ origin });
         } else if (command === 'remove' && wall && !this.draft) {
             this.notify('confirmWallRemoval', () => {
                 this.reset();
-                this.commit(this.walls().filter(item => item.id !== wall.id));
+                this.commit(this.walls().filter(item => item.id !== wall.id), { origin });
             });
         }
     }
@@ -166,7 +166,7 @@ export class WallEditor {
             else if (refresh) this.render();
             else this.persist();
         } else {
-            this.commit(this.walls().map(item => item.id === wall.id ? wall : item), refresh);
+            this.commit(this.walls().map(item => item.id === wall.id ? wall : item), { rebuild: refresh });
         }
     }
 
@@ -194,7 +194,7 @@ export class WallEditor {
         }
         const hit = this.pick(point, pointer, this.walls());
         if (hit) this.select(hit.wall.id);
-        else this.command('new', point);
+        else this.command('new', { point });
     }
 
     updateCursor(pointer) {

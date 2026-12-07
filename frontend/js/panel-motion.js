@@ -1,6 +1,11 @@
 import { SpringMotion } from './spring.js';
 import { inspectorSnapshot } from './inspector-snapshot.js';
 
+const panelTimeScale = 1.3;
+const inspectorSpring = (elements, options) => new SpringMotion(elements, {
+    stiffness: 280, damping: 25, timeScale: panelTimeScale, ...options
+});
+
 export const inspectorContext = (records, purpose = 'exhibit') => JSON.stringify([
     purpose, records.map(record => record.id).sort((a, b) => a.localeCompare(b))
 ]);
@@ -23,8 +28,8 @@ export class PanelMotion {
         this.afterEntry = null;
         this.desktop = matchMedia('(min-width: 861px)');
         this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
-        this.right = new SpringMotion([inspector, resizer], {
-            stiffness: 280, damping: 25, name: 'inspector-spring',
+        this.right = inspectorSpring([inspector, resizer], {
+            name: 'inspector-spring',
             onActivity: active => {
                 inspector.classList.toggle('inspector-moving', active);
             },
@@ -35,7 +40,9 @@ export class PanelMotion {
                 if (position === 0 && this.context !== null) callback?.();
             }
         });
-        this.left = new SpringMotion([sidebar, editbar].filter(Boolean), { stiffness: 480, damping: 30, name: 'sidebar-spring' });
+        this.left = new SpringMotion([sidebar, editbar].filter(Boolean), {
+            stiffness: 480, damping: 30, timeScale: panelTimeScale, name: 'sidebar-spring'
+        });
         this.reduced.addEventListener('change', () => this.settle());
         addEventListener('resize', () => {
             if (this.context !== null) this.viewChanged();
@@ -148,7 +155,7 @@ export class PanelMotion {
         // A rapid next selection continues the partially arrived previous panel
         // underneath the new one, instead of teleporting its content into place.
         if (this.right.active) {
-            const continuation = new SpringMotion([snapshot.node], { stiffness: 280, damping: 25, name: 'inspector-underlay-spring' });
+            const continuation = inspectorSpring([snapshot.node], { name: 'inspector-underlay-spring' });
             if (transition === 'replace') snapshot.arrival = continuation;
             else snapshot.motion = continuation;
             continuation.move(0, this.right.state());
@@ -232,21 +239,23 @@ export class PanelMotion {
                     this.right.cancel(0);
                     this.removalInert ??= this.inspector.inert; this.inspector.inert = true;
                     const outgoing = this.preparedSnapshot, initial = outgoing.motion?.state() || { position: 0, velocity: 0 };
-                    outgoing.motion ??= new SpringMotion([outgoing.node], { stiffness: 280, damping: 25, name: 'inspector-underlay-spring' });
+                    outgoing.motion ??= inspectorSpring([outgoing.node], { name: 'inspector-underlay-spring' });
                     outgoing.motion.onRest = () => this.removeSnapshot(outgoing);
                     outgoing.motion.move(this.distance, initial);
                 } else if (transition === 'replace') {
                     const outgoing = this.preparedSnapshot;
                     if (outgoing) {
-                        outgoing.motion = new SpringMotion([outgoing.surface], {
-                            stiffness: 280, damping: 25, name: 'inspector-retract-spring', onRest: () => this.removeSnapshot(outgoing)
+                        outgoing.motion = inspectorSpring([outgoing.surface], {
+                            name: 'inspector-retract-spring', onRest: () => this.removeSnapshot(outgoing)
                         });
                         outgoing.motion.move(this.distance, { position: 0, velocity: 0 });
                     }
                     this.enter({ fresh: true });
                 } else if (transition === 'enter') this.enter({ fresh: exhibits.length > 1 });
             }
-            if (changed && origin === 'sidebar' && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) this.left.move(0, { position: 0, velocity: 230 });
+            if (changed && origin === 'sidebar' && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
+                this.left.move(0, { position: 0, velocity: 230 / panelTimeScale });
+            }
             this.displayed = true;
             this.pending = false;
             this.visibleContext = context;

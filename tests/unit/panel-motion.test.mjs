@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PanelMotion, inspectorContext } from '../../frontend/js/panel-motion.js';
 import { inspectorSnapshot } from '../../frontend/js/inspector-snapshot.js';
+import { SpringMotion } from '../../frontend/js/spring.js';
 
 class Element {
     children = []; dataset = {}; calls = []; hidden = false; parent = null; offsetWidth = 360;
@@ -63,14 +64,28 @@ test('inspector identity ignores component, field and name changes and changes o
     assert.notEqual(inspectorContext([a], 'create'), key);
 });
 
-test('original R spring runs for exhibit changes, while original L spring is restricted to sidebar actions', () => {
+test('panel springs take 30% longer along the original paths and keep the sidebar trigger', () => {
     const { inspector, resizer, sidebar, editbar, motion, update } = setup();
     update(['A'], { origin: 'sidebar' }); assert.equal(inspector.calls.length, 1); assert.equal(resizer.calls.length, 1);
     assert.equal(inspector.calls[0].id, 'inspector-spring');
     assert.equal(motion.right.stiffness, 280); assert.equal(motion.right.decay, 12.5);
     assert.equal(motion.left.stiffness, 480); assert.equal(motion.left.decay, 15);
-    assert.equal(motion.left.curve.velocity, 230);
     assert.equal(sidebar.calls[0].id, 'sidebar-spring'); assert.equal(editbar.calls.length, 1);
+    for (const [spring, element, position, velocity, damping] of [
+        [motion.right, inspector, motion.distance, 0, 25],
+        [motion.left, sidebar, 0, 230, 30]
+    ]) {
+        const reference = new Element();
+        const original = new SpringMotion([reference], { stiffness: spring.stiffness, damping, name: 'original' });
+        original.move(0, { position, velocity });
+        const slower = element.calls[0], baseline = reference.calls[0];
+        assert.ok(Math.abs(slower.options.duration - baseline.options.duration * 1.3) < 1e-9);
+        for (const time of [0, .08, .25, .6]) {
+            const a = original.sample(time), b = spring.sample(time * 1.3);
+            assert.ok(Math.abs(a.position - b.position) < 1e-9);
+            assert.ok(Math.abs(a.velocity / 1.3 - b.velocity) < 1e-9);
+        }
+    }
     motion.settle();
     update(['A'], { origin: 'sidebar' }); motion.viewChanged();
     assert.equal(inspector.calls.length, 1);
@@ -205,6 +220,7 @@ test('changing a single selection retracts the old populated panel beneath a fre
     assert.equal(outgoing.node.scrollTop, 240); assert.equal(outgoing.exiting, false);
     assert.equal(outgoing.motion.name, 'inspector-retract-spring');
     assert.equal(outgoing.motion.stiffness, motion.right.stiffness); assert.equal(outgoing.motion.decay, motion.right.decay);
+    assert.equal(outgoing.motion.timeScale, motion.right.timeScale);
     assert.equal(outgoing.motion.curve.target, motion.distance);
     assert.equal(outgoing.motion.sample(0).position, 0);
     assert.equal(motion.right.sample(0).position, motion.distance);

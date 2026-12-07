@@ -49,21 +49,19 @@ export class WallEditor {
         this.render();
     }
 
-    panel(host, floor) {
+    panel(host) {
         const current = this.wall();
-        const locked = !floor || Boolean(floor.wallsInvalid);
-        const button = (key, command, disabled = false) =>
-            `<button type="button" data-wall-command="${command}" ${disabled ? 'disabled' : ''}>${esc(t(key))}</button>`;
-        host.innerHTML = `<header class="inspector-header wall-header"><h1>${esc(t('wallEditor'))}</h1></header>
+        const button = (key, command) =>
+            `<button type="button" data-wall-command="${command}">${esc(t(key))}</button>`;
+        host.innerHTML = `<header class="inspector-header wall-header"><h1>${esc(current.name)}</h1></header>
             <div class="panel-content wall-properties">
-                ${locked ? `<p class="error" role="status">${esc(t(floor ? 'invalidWalls' : 'noFloor'))}</p>` : `
                 <div class="field wall-select-field"><label for="wall-selected">${esc(t('wallsOnFloor'))}</label>
                     <select id="wall-selected" ${this.draft ? 'disabled' : ''}><option value="">${esc(t('chooseWall'))}</option>
                     ${this.walls().map(wall => `<option value="${wall.id}" ${wall.id === this.selected ? 'selected' : ''}>${esc(wall.name)}</option>`).join('')}</select></div>
                 <p class="small muted" role="status">${esc(t(this.tool === 'door' ? 'doorBrushHint' : this.draft || this.drawing ? 'drawWallHint' : 'wallCurveHint'))}</p>
                 ${this.tool === 'door' ? `<div class="field"><label for="door-radius">${esc(t('doorBrushRadius'))}</label>
                     <input id="door-radius" type="range" min="6" max="48" step="1" value="${this.radius}"></div>` : ''}
-                ${current ? `<form id="wall-fields">
+                <form id="wall-fields">
                     <div class="field"><label for="wall-name">${esc(t('name'))}</label><input id="wall-name" data-wall-field="name" maxlength="160" required value="${esc(current.name)}"></div>
                     <div class="row wall-dimensions">${[['height', 100], ['thickness', 10]].map(([key, max]) => `<div class="field"><label for="wall-${key}">${esc(t('wall' + (key === 'height' ? 'Height' : 'Thickness')))}</label>
                         <input id="wall-${key}" data-wall-field="${key}" type="number" inputmode="decimal" min=".01" max="${max}" step="any" required value="${current[key]}"></div>`).join('')}</div>
@@ -71,14 +69,17 @@ export class WallEditor {
                     ${this.draft ? button('cancel', 'cancel') : button('removeWall', 'remove')}
                     <ul class="wall-doors">${current.doors.map(([from, to], i) => `<li><span>${esc(t('door'))} ${i + 1} · ${Math.round(from * 1000) / 10}–${Math.round(to * 1000) / 10}%</span>
                         <button type="button" data-wall-door="${i}">${esc(t('remove'))}</button></li>`).join('')}</ul>
-                </form>` : ''}`}</div>`;
-        host.querySelector('#wall-selected')?.addEventListener('change', event => this.select(event.target.value));
-        host.querySelector('#wall-fields')?.addEventListener('submit', event => event.preventDefault());
+                </form></div>`;
+        const picker = host.querySelector('#wall-selected');
+        const fields = host.querySelector('#wall-fields');
+        const heading = host.querySelector('.wall-header h1');
+        picker.addEventListener('change', event => this.select(event.target.value));
+        fields.addEventListener('submit', event => event.preventDefault());
         host.querySelector('#door-radius')?.addEventListener('input', event => {
             this.radius = event.target.valueAsNumber;
             this.updateCursor(this.cursorPoint);
         });
-        host.querySelector('#wall-fields')?.addEventListener('change', event => {
+        fields.addEventListener('change', event => {
             const input = event.target, key = input.dataset.wallField;
             if (!key) return;
             const value = key === 'name' ? input.value.trim() : coordinateNumber(input.valueAsNumber);
@@ -90,7 +91,10 @@ export class WallEditor {
             }
             this.update(wall => { wall[key] = value; }, false);
             input.value = value;
-            if (text && !this.draft) host.querySelector('#wall-selected').selectedOptions[0].textContent = value;
+            if (text) {
+                heading.textContent = value;
+                if (!this.draft) picker.selectedOptions[0].textContent = value;
+            }
         });
         host.querySelectorAll('[data-wall-command]').forEach(button => {
             button.addEventListener('click', () => this.command(button.dataset.wallCommand));
@@ -110,7 +114,7 @@ export class WallEditor {
             this.selected = null;
             this.draft = { id: 'wall-' + uid(), name: t('wall') + ' ' + number, ...wallDefaults, nodes: point ? [wallNode(point)] : [], doors: [] };
             this.tool = 'wall';
-            this.render();
+            this.render({ showDetail: point === null });
             const name = document.querySelector('#wall-name');
             name?.focus({ preventScroll: true });
             name?.select();

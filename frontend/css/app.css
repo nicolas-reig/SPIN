@@ -3737,6 +3737,7 @@ body.wall-editing {
     justify-content: space-between;
     gap: 12px;
 }
+.wall-header h1 { min-width: 0; overflow-wrap: anywhere; }
 .wall-list-item {
     display: block;
     width: 100%;

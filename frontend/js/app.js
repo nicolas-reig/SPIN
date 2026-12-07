@@ -518,8 +518,9 @@ function appMenu() {
         <div class="popover app-menu-popover">
             <a class="menu-action" href="https://github.com/nicolas-reig/SPIN/issues/new" target="_blank" rel="noopener noreferrer">${icon('user-round-arrow-up-right')}<span>${esc(t('contact'))}</span></a>
             ${menuButton('settings', 'settings', 'sliders-horizontal')}
-            ${edit ? wallEditing ? menuButton('editStructure', 'wallEditor:off', 'pencil-line') :
-                menuButton('wallEditor', 'wallEditor:on', 'pencil-line', creation || editConflict ? 'disabled' : '') :
+            ${edit ? menuButton(wallEditing ? 'exhibitEditor' : 'wallEditor',
+                wallEditing ? 'wallEditor:off' : 'wallEditor:on', wallEditing ? 'boxes' : 'brick-wall',
+                creation || editConflict ? 'disabled' : '') :
                 menuButton('editStructure', 'enterEdit', 'pencil-line')}
         </div>
     </details>`;
@@ -532,9 +533,10 @@ function renderSidebar() {
         ['', t('allFloors')], ...data().floors.map(f => [f.id, f.names[lang()]]),
         ['unplaced', t('unplacedShort')]
     ];
-    $('#sidebar').setAttribute('aria-label', t(wallActive() ? 'wallsOnFloor' : 'exhibits'));
+    const heading = edit ? 'editingShort' : 'exhibits';
+    $('#sidebar').setAttribute('aria-label', t(heading));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '') :
+        <div class="sidebar-title row between"><h2>${esc(t(heading))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '') :
             edit ? iconButton('newExhibit', 'newExhibit', 'plus') : ''}</div>
         <div class="search-row">
             <div class="searchbox">
@@ -569,7 +571,6 @@ function renderSidebar() {
                 ${appMenu()}
             </div>
         </div>`;
-    if (wallActive()) $('#sidebar h2').textContent = t('wallEditor');
     $('#search').addEventListener('input', e => {
         query = e.target.value;
         renderList();
@@ -731,7 +732,7 @@ function renderTransformToolbar() {
     if (wallActive()) {
         toolbar.hidden = !floor() || Boolean(floor().wallsInvalid);
         toolbar.setAttribute('aria-label', t('wallTools'));
-        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'brick-wall'], ['door', 'doorTool', 'door-closed']].map(([tool, label, name]) =>
+        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'wall-tool'], ['door', 'doorTool', 'door-closed']].map(([tool, label, name]) =>
             iconButton(label, 'wallTool:' + tool, name, `aria-pressed="${wallEditor.tool === tool}"`)).join('')}</div>`;
         toolbar.querySelectorAll('button').forEach(control => control.addEventListener('pointerdown', event => {
             // Committing a focused wall field rebuilds the toolbar. Keep the button
@@ -1565,7 +1566,10 @@ function renderEditBar() {
     const signing = Boolean(editSave?.signing);
     const dirty = Boolean(edit.changes().length || creation);
     el.classList.toggle('signing', signing);
-    const label = creation ? `<button type="button" class="quiet edit-session-label" data-action="resumeCreation" title="${esc(t('resumeCreation'))}">${esc(t('newExhibit'))}</button>` : `<span class="edit-session-label" ${editHelp('editDraftHint')}>${esc(t('editingShort'))}${dirty ? '<i aria-hidden="true"></i>' : ''}</span>`;
+    const label = creation ? `<button type="button" class="quiet edit-session-label" data-action="resumeCreation" title="${esc(t('resumeCreation'))}">${esc(t('newExhibit'))}</button>` :
+        `<button type="button" class="quiet edit-session-label editor-switch" data-action="wallEditor:${wallEditing ? 'off' : 'on'}"
+            aria-label="${esc(t(wallEditing ? 'switchToExhibitEditor' : 'switchToWallEditor'))}" ${editHelp('editDraftHint')}
+            ${editSave?.saving || editConflict ? 'disabled' : ''}>${esc(t(wallEditing ? 'wallEditor' : 'exhibitEditor'))}${dirty ? '<i aria-hidden="true"></i>' : ''}</button>`;
     el.innerHTML = `<div class="edit-session-heading">${label}
         <div class="edit-history">${iconButton('undo', 'undo', 'undo-2', !edit.undoStack.length || editSave?.saving ? 'disabled' : '', 'undoEditHint')}${iconButton('redo', 'redo', 'redo-2', !edit.redoStack.length || editSave?.saving ? 'disabled' : '', 'redoEditHint')}</div></div>
         ${signing ? `<label class="sr-only" for="edit-signature">${esc(t('signature'))}</label><input id="edit-signature" ${editHelp('editSignatureHint')} autocomplete="off" maxlength="120" placeholder="${esc(t('yourName'))}" value="${esc(editSave.signature)}" aria-describedby="edit-save-error">` : ''}

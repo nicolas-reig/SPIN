@@ -23,7 +23,7 @@ export function markdown(source, exhibitId = '') {
         if (node.type.name === 'horizontal_rule') return '<hr>';
         if (node.type.name === 'code_block') return `<pre><code>${content}</code></pre>`;
         if (node.type.name === 'image') {
-            const match = /^\.\.\/Fotos\/([^/?#]+)$/i.exec(node.attrs.src || '');
+            const match = /^\.\.\/Photos\/([^/?#]+)$/i.exec(node.attrs.src || '');
             if (!match || !exhibitId) return escape(node.attrs.alt || '');
             let name;
             try { name = decodeURIComponent(match[1]); }

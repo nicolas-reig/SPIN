@@ -42,7 +42,7 @@ installation/
     └── Atrium-Display/
         ├── .exhibit.json     # Optional status, placement, hardware, and saved views
         ├── Posts/            # UTF-8 Markdown posts
-        ├── Fotos/            # Photos referenced by posts
+        ├── Photos/           # Photos referenced by posts
         └── Links/            # Windows .url shortcuts to documentation
 ```
 

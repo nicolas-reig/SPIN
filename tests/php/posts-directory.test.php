@@ -40,8 +40,9 @@ try {
     ]);
     testCheck(file_get_contents($path) === "deleted by Tester\n", 'Deletion updates the file in Posts');
 
-    testWrite($exhibits . '/Spare/Posts/' . $file, "![Photo](../Fotos/photo.jpg)\n");
-    testWrite($exhibits . '/Spare/Fotos/photo.jpg', 'Source photo');
+    testWrite($exhibits . '/Spare/Posts/' . $file, "![Photo](../Photos/photo.jpg)\n");
+    testWrite($exhibits . '/Spare/Photos/photo.jpg', 'Source photo');
+    testWrite($exhibit . '/Photos/photo.jpg', 'Target photo');
     $snapshot = $store->snapshot();
     $target = testExhibit($snapshot, 'Display');
     $source = testExhibit($snapshot, 'Spare');
@@ -55,9 +56,10 @@ try {
         ]]
     ])['snapshot'];
     $notes = testExhibit($joined, 'Display')['notes'];
-    $joinedPost = current(array_filter($notes, fn($note) => $note['body'] === '![Photo](../Fotos/photo.jpg)'));
+    $joinedPost = current(array_filter($notes, fn($note) => $note['body'] === '![Photo](../Photos/photo%20%282%29.jpg)'));
     testCheck(count($notes) === 2 && $joinedPost['file'] !== $file && is_file($exhibit . '/Posts/' . $joinedPost['file']) &&
-        file_get_contents($exhibit . '/Fotos/photo.jpg') === 'Source photo', 'Joined posts move to Posts and keep their photo references');
+        file_get_contents($exhibit . '/Photos/photo (2).jpg') === 'Source photo' &&
+        file_get_contents($exhibit . '/Photos/photo.jpg') === 'Target photo', 'Joined posts follow renamed photos');
     echo "Posts directory contract passed\n";
 } finally {
     testRemoveTree($root);

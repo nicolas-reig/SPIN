@@ -24,7 +24,7 @@ digitaltwin/
     │   ├── .exhibit.json
     │   ├── Posts/
     │   │   └── Lea 05_10_2026 09.30.md
-    │   ├── Fotos/
+    │   ├── Photos/
     │   │   └── Lea 05_10_2026 09.30.jpg
     │   └── Links/
     │       └── Wartungsanleitung.url
@@ -148,7 +148,7 @@ An exhibit can contain:
 | --- | --- |
 | `.exhibit.json` | Optional placement and status metadata. |
 | `Posts/` | Markdown posts. |
-| `Fotos/` | Photos referenced from the Markdown posts. |
+| `Photos/` | Photos referenced from the Markdown posts. |
 | `Links/` | Windows `.url` documentation shortcuts. |
 
 These subfolders can be absent or empty. A folder without `.exhibit.json` still appears in the app, with status **Ok**, no assigned floor and no hardware. Its posts and links remain available.
@@ -308,7 +308,7 @@ Das Display wurde gereinigt und die **Helligkeit** geprüft.
 1. Bild geprüft.
 2. Verkabelung kontrolliert.
 
-![Display nach der Wartung](../Fotos/Lea%2005_10_2026%2009.30.jpg)
+![Display nach der Wartung](../Photos/Lea%2005_10_2026%2009.30.jpg)
 ```
 
 An edit through the app retains the filename and replaces the body, adding a final comment such as `<!-- edited by Alex -->`. That comment identifies the latest editor; the file's modification time supplies the edit date. It is not a version history.
@@ -321,9 +321,9 @@ deleted by Alex
 
 The app recognizes that exact form, with the actual signer's name and no brackets, as a deleted post. Original author and creation date remain in the filename. You can use the same marker when maintaining files manually. Removing the file altogether removes the post without retaining that attribution.
 
-#### Photos: `Fotos/`
+#### Photos: `Photos/`
 
-Store JPEG, PNG or WebP photos in the **same exhibit's** `Fotos/` folder. Link to them from posts using `../Fotos/<filename>`. Encode spaces as `%20` and other special characters as URL escapes, as in the example above. Use a simple filename without `..`. External image URLs and paths outside that exhibit's `Fotos/` folder are not rendered as post photos.
+Store JPEG, PNG or WebP photos in the **same exhibit's** `Photos/` folder. Link to them from posts using `../Photos/<filename>`. Encode spaces as `%20` and other special characters as URL escapes, as in the example above. Use a simple filename without `..`. External image URLs and paths outside that exhibit's `Photos/` folder are not rendered as post photos.
 
 App uploads use the same author/date/minute naming convention as posts, with the appropriate image extension. Manually added photos can use any valid filename; the date convention is not required for the photo itself. Renaming a photo requires updating every Markdown reference to it. Deleting a post does not delete its photos, so remove unused files separately after checking that no other post references them.
 

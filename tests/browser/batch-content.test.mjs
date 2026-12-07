@@ -8,12 +8,17 @@ import { chromium } from 'playwright';
 import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
 
 const output = new URL('../artifacts/browser/', import.meta.url);
+const testPhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ioAAAAASUVORK5CYII=', 'base64');
 let installation, php, origin, browser;
 
 before(async () => {
     installation = await syntheticInstallation();
     const first = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
-    const links = path.join(installation.root, 'Exponate', first.id, 'Links');
+    const exhibit = path.join(installation.root, 'Exponate', first.id);
+    const links = path.join(exhibit, 'Links');
+    await mkdir(path.join(exhibit, 'Photos'));
+    await writeFile(path.join(exhibit, 'Photos', 'Test photo.png'), testPhoto);
+    await writeFile(path.join(exhibit, 'Posts', 'Editor 11_11_2026 12.00.md'), '![Test photo](../Photos/Test%20photo.png)\n');
     for (const [title, url, description = ''] of [
         ['Visual documentation', 'https://example.invalid/first-manual'],
         ['Warranty', 'HTTPS://example.invalid/warranty', 'Replacement parts'],
@@ -93,6 +98,7 @@ test('an inline post correction pairs Cancel and Save below the rich text contro
         await page.locator('[data-correct]:visible').click();
         const form = page.locator('#inspector-content > #composer-slot #note-form');
         await form.waitFor();
+        await form.getByRole('img', { name: 'Test photo' }).evaluate(image => image.decode());
         assert.deepEqual(await form.locator('[data-format]').evaluateAll(buttons => buttons.map(button => button.dataset.format)),
             ['bold', 'italic', 'heading', 'list', 'link']);
         assert.deepEqual(await form.locator('.correction-actions button').allTextContents(), ['Cancel', 'Save']);
@@ -229,7 +235,7 @@ for (const [name, viewport] of [
             await documentationTab.press('ArrowLeft');
             await note.fill(body);
             await page.locator('#note-image').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png',
-                buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ioAAAAASUVORK5CYII=', 'base64') });
+                buffer: testPhoto });
             await page.locator('.attachments img').waitFor();
             if (mobile) {
                 await list.tap();
@@ -287,7 +293,7 @@ for (const [name, viewport] of [
                 assert.equal(posts.length, count, record.id);
                 assert.equal(links.length, count, record.id);
                 if (count) {
-                    assert.match(posts[0].body, /\.\.\/Fotos\//);
+                    assert.match(posts[0].body, /\.\.\/Photos\//);
                     assert.equal(posts[0].author, 'Batch Tester');
                     assert.equal(links[0].url, 'http://example.org/batch-manual');
                 }

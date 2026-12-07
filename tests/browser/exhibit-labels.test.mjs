@@ -60,3 +60,44 @@ test('exhibit labels give up their group prefix before wrapping and restore it o
     assert.deepEqual(audit.errors, []);
     assert.deepEqual(audit.blockedWrites, []);
 });
+
+test('Shift-click adds the exhibits in a collapsed area in both modes', { timeout: 60000 }, async t => {
+    const installation = await syntheticInstallation();
+    t.after(() => installation.cleanup());
+    const names = ['Showroom - Model A', 'Showroom - Model B', 'Showroom - Brochure', 'Another exhibit'];
+    for (const name of names) await mkdir(path.join(installation.root, 'Exponate', name));
+    const browser = await chromium.launch({
+        args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+        ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
+    });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    await installTransport(context, installation.app, audit);
+    const page = await context.newPage();
+    await page.goto(TEST_ORIGIN + '/index.html?webgl=1');
+    const heading = page.locator('[data-exhibit-group="showroom"] summary');
+    const pressed = () => page.locator('#exhibit-list [data-select][aria-pressed=true]').evaluateAll(rows => rows.map(row => row.dataset.select).sort());
+    const other = page.locator(`[data-select=${JSON.stringify(names[3])}]`);
+
+    await other.click();
+    await heading.click();
+    assert.equal(await heading.evaluate(summary => summary.parentElement.open), false);
+    assert.deepEqual(await pressed(), [names[3]]);
+    await heading.click({ modifiers: ['Shift'] });
+    assert.equal(await heading.evaluate(summary => summary.parentElement.open), true);
+    assert.deepEqual(await pressed(), [...names].sort());
+    await heading.click({ modifiers: ['Shift'] });
+    assert.deepEqual(await pressed(), [...names].sort());
+
+    await other.click();
+    await page.locator('#sidebar .app-menu summary').click();
+    await page.locator('[data-action="enterEdit"]').click();
+    await page.locator('#search').fill('Showroom - Model');
+    await heading.click({ modifiers: ['Shift'] });
+    assert.deepEqual(await pressed(), names.slice(0, 2));
+    await page.locator('#search').fill('');
+    assert.deepEqual(await pressed(), [names[3], ...names.slice(0, 2)]);
+    assert.equal(await page.locator('#inspector .selection-panel').count(), 1);
+    assert.deepEqual(audit.errors, []);
+});

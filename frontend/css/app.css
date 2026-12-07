@@ -2505,6 +2505,27 @@ html[data-color-mode]:not([data-color-mode=default]) {
 .selection-menu button:hover, .selection-menu button[aria-selected=true] {
     background: #edf0f4;
 }
+.searchable-selection-menu {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.searchable-selection-menu > input {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 4px;
+    padding: 8px 10px;
+}
+.selection-menu-options {
+    min-height: 0;
+    overflow-y: auto;
+}
+.searchable-selection-menu > [role="status"] {
+    padding: 8px 10px;
+    color: var(--muted);
+    font-size: .8125rem;
+}
 .popover .select-button {
     margin: 4px 0 8px;
     background: #f2f3f6;

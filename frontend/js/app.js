@@ -85,7 +85,7 @@ let joinGeneration = 0;
 let editSave = null, cancelledEdit = null;
 let recoverableEdit = null;
 let drafts = Object.create(null), draftStore = null, cancelledDraft = null;
-let linkDrafts = Object.create(null), dialogDrafts = Object.create(null);
+let linkDrafts = Object.create(null), exhibitLinkDrafts = Object.create(null), dialogDrafts = Object.create(null);
 const linkSearches = Object.create(null), collapsedLinkGroups = Object.create(null), draftErrors = new Set();
 const relationshipGroup = Symbol('linkedExhibits');
 function loadDrafts() {
@@ -96,6 +96,7 @@ function loadDrafts() {
     try {
         drafts = Object.assign(Object.create(null), draftStore?.read('notes') || {});
         linkDrafts = Object.assign(Object.create(null), draftStore?.read('links') || {});
+        exhibitLinkDrafts = Object.assign(Object.create(null), draftStore?.read('exhibitLinks') || {});
         dialogDrafts = Object.assign(Object.create(null), draftStore?.read('dialogs') || {});
         const obsoleteDrafts = Object.keys(dialogDrafts).filter(key => ['changeStatus:', 'models:', 'modelPreview:'].some(prefix => key.startsWith(prefix)));
         if (obsoleteDrafts.length) {
@@ -113,11 +114,21 @@ function loadDrafts() {
             draft.readingImages = false;
             if (draft.status === 'unset') draft.status = 'ok';
         }
+        let migratedExhibitLinks = false;
         for (const [id, draft] of Object.entries(linkDrafts)) {
-            if (!draft || typeof draft !== 'object') { delete linkDrafts[id]; continue; }
-            for (const key of ['title', 'url', 'description', 'targetId']) if (typeof draft[key] !== 'string') draft[key] = '';
-            draft.saving = false;
+            if (!draft?.relationship) continue;
+            exhibitLinkDrafts[id] ||= draft;
+            delete linkDrafts[id];
+            migratedExhibitLinks = true;
         }
+        for (const store of [linkDrafts, exhibitLinkDrafts]) {
+            for (const [id, draft] of Object.entries(store)) {
+                if (!draft || typeof draft !== 'object') { delete store[id]; continue; }
+                for (const key of ['title', 'url', 'description', 'targetId']) if (typeof draft[key] !== 'string') draft[key] = '';
+                draft.saving = false;
+            }
+        }
+        if (migratedExhibitLinks && persistLinks('exhibitLinks')) persistLinks();
     } catch {
         drafts = Object.create(null);
     }
@@ -351,8 +362,13 @@ function persistDrafts() {
     return saveDraftCategory('notes', Object.fromEntries(Object.entries(drafts).filter(([, draft]) => hasNoteDraft(draft))));
 }
 
-function persistLinks() {
-    return saveDraftCategory('links', Object.fromEntries(Object.entries(linkDrafts).filter(([, draft]) => hasLinkDraft(draft))));
+function composerDrafts(kind) {
+    if (kind === 'notes') return drafts;
+    return kind === 'exhibitLinks' ? exhibitLinkDrafts : linkDrafts;
+}
+
+function persistLinks(kind = 'links') {
+    return saveDraftCategory(kind, Object.fromEntries(Object.entries(composerDrafts(kind)).filter(([, draft]) => hasLinkDraft(draft))));
 }
 
 function persistEdit() {
@@ -378,10 +394,10 @@ function persistEdit() {
 }
 
 function discardComposer(kind) {
-    const id = composerKey(), store = kind === 'notes' ? drafts : linkDrafts, draft = store[id];
+    const id = composerKey(), store = composerDrafts(kind), draft = store[id];
     if (!draft || draft.saving) return;
     delete store[id];
-    kind === 'notes' ? persistDrafts() : persistLinks();
+    kind === 'notes' ? persistDrafts() : persistLinks(kind);
     renderPanel();
     cancelledDraft = { kind, id, draft, targets: isContentBatch() ? [...contentSelection] : null };
     announce(t('draftCancelled'), 'restoreDraft');
@@ -390,14 +406,15 @@ function discardComposer(kind) {
 function restoreComposer() {
     const saved = cancelledDraft;
     if (!saved || edit) return;
-    const store = saved.kind === 'notes' ? drafts : linkDrafts;
+    const store = composerDrafts(saved.kind);
     const occupied = store[saved.id];
     if (saved.kind === 'notes' ? hasNoteDraft(occupied) : hasLinkDraft(occupied)) {
         announce(t('draftChanged')); return;
     }
     store[saved.id] = saved.draft;
     cancelledDraft = null;
-    saved.kind === 'notes' ? persistDrafts() : persistLinks();
+    saved.kind === 'notes' ? persistDrafts() : persistLinks(saved.kind);
+    if (saved.kind === 'exhibitLinks') collapsedLinkGroups[saved.id]?.delete(relationshipGroup);
     tab = saved.kind === 'notes' ? 'notes' : 'documentation';
     if (saved.targets) {
         collapseEmptyDraft();
@@ -1146,17 +1163,27 @@ function linkedExhibitCard(link, target) {
 
 function linkedExhibitPicker(source, draft) {
     const used = new Set((source.linkedExhibits || []).map(link => link.targetId));
-    const choices = data().exhibits.filter(record => record.stableId && record.id !== source.id &&
+    const exhibits = data().exhibits;
+    const incoming = new Map();
+    for (const record of exhibits) {
+        if (record.id === source.id) continue;
+        for (const { targetId } of record.linkedExhibits || []) incoming.set(targetId, (incoming.get(targetId) || 0) + 1);
+    }
+    const choices = exhibits.filter(record => record.stableId && record.id !== source.id &&
         (!used.has(record.stableId) || record.stableId === draft.id));
-    choices.sort((a, b) => a.name.localeCompare(b.name, lang(), { sensitivity: 'base', numeric: true }));
-    return `<select id="link-target" name="targetId" data-exhibit-names aria-label="${esc(t('linkedExhibitPicker'))}">
-        ${options([['', t('linkedExhibitPicker')], ...choices.map(record => [record.stableId, displayName(record)])], draft.targetId)}</select>`;
+    const titles = new Intl.Collator(lang(), { sensitivity: 'base', numeric: true });
+    choices.sort((a, b) => (incoming.get(b.stableId) || 0) - (incoming.get(a.stableId) || 0) || titles.compare(a.name, b.name));
+    const hasTarget = choices.some(record => record.stableId === draft.targetId);
+    return `<select id="link-target" name="targetId" data-exhibit-names data-search-label="${esc(t('searchLinkedExhibits'))}"
+        data-search-empty="${esc(t('noLinkedExhibitResults'))}" aria-label="${esc(t('linkedExhibitPicker'))}">
+        <option value="" hidden disabled ${hasTarget ? '' : 'selected'}>${esc(t('linkedExhibitPicker'))}</option>
+        ${options(choices.map(record => [record.stableId, displayName(record)]), draft.targetId)}</select>`;
 }
 
 function renderLinkedExhibits(source, draft, collapsed, composer) {
     const targets = new Map(data().exhibits.map(record => [record.stableId, record]));
     const links = source.linkedExhibits || [];
-    const inline = draft.relationship && links.some(link => link.targetId === draft.id);
+    const inline = draft && links.some(link => link.targetId === draft.id);
     const open = !collapsed.has(relationshipGroup);
     return `<section class="linked-exhibits">
         <div class="linked-exhibits-heading">
@@ -1166,9 +1193,24 @@ function renderLinkedExhibits(source, draft, collapsed, composer) {
             <span class="link-group-count">${links.length}</span>
         </div>
         <div id="linked-exhibits-cards" ${open ? '' : 'hidden'}>
-            ${draft.relationship && !inline ? composer : ''}
+            ${draft && !inline ? composer : ''}
             ${links.map(link => inline && link.targetId === draft.id ? composer : linkHTML(linkedExhibitCard(link, targets.get(link.targetId)))).join('')}
         </div></section>`;
+}
+
+function linkComposer(draft, batch, relationship, hidden = false) {
+    const formId = relationship ? 'linked-exhibit-form' : 'link-form';
+    const cancel = relationship ? 'cancelExhibitLink' : 'cancelLink';
+    return `<form class="composer link-composer ${draft.open ? 'composing' : ''}" id="${formId}" ${hidden ? 'hidden' : ''} novalidate>
+        ${relationship ? linkedExhibitPicker(exhibit(), draft) : `<input id="link-title" name="title" aria-label="${esc(t('title'))}" placeholder="${esc(t(draft.open ? 'title' : 'addLink'))}" maxlength="160" value="${esc(draft.title)}">`}
+        <div class="link-fields" ${draft.open ? '' : 'hidden'}>
+            ${relationship ? '' : `<input id="link-url" name="url" type="text" inputmode="url" aria-label="${esc(t('url'))}" placeholder="${esc(t('url'))}" value="${esc(draft.url)}">`}
+            <textarea id="${relationship ? 'linked-exhibit-description' : 'link-description'}" name="description" aria-label="${esc(t('description'))}" placeholder="${esc(t('description'))}" maxlength="1000">${esc(draft.description)}</textarea>
+            <div class="row between">${button('cancel', cancel, 'quiet')}<button type="submit" class="primary">${esc(t(draft.saving ? 'saving' : batch ? 'addToSelection' : 'save'))}</button></div>
+        </div>
+        <p class="link-error" role="alert" ${draft.error ? '' : 'hidden'}>${draft.error ? esc(composerError(draft)) : ''}</p>
+        ${draftWarning(relationship ? 'exhibitLinks' : 'links')}
+    </form>`;
 }
 
 function renderLinks(element, links, batch) {
@@ -1177,32 +1219,24 @@ function renderLinks(element, links, batch) {
     const collapsed = collapsedLinkGroups[id] ||= new Set();
     const searchable = links.length > 6;
     if (!searchable) delete linkSearches[id];
-    const relationship = !batch && draft.relationship;
-    const inline = !batch && !relationship && links.some(({ link }) => link.id === draft.id);
+    const relationshipDraft = batch ? null : exhibitLinkDrafts[id];
+    const inline = !batch && links.some(({ link }) => link.id === draft.id);
     const groups = new Map();
     for (const entry of links) {
         const scheme = linkScheme(entry.link.url);
         if (!groups.has(scheme)) groups.set(scheme, []);
         groups.get(scheme).push(entry);
     }
-    const composer = `        <form class="composer link-composer ${draft.open ? 'composing' : ''}" id="link-form" novalidate>
-            ${relationship ? linkedExhibitPicker(exhibit(), draft) : `<input id="link-title" name="title" aria-label="${esc(t('title'))}" placeholder="${esc(t(draft.open ? 'title' : 'addLink'))}" maxlength="160" value="${esc(draft.title)}">`}
-            <div class="link-fields" ${draft.open ? '' : 'hidden'}>
-                ${relationship ? '' : `<input id="link-url" name="url" type="text" inputmode="url" aria-label="${esc(t('url'))}" placeholder="${esc(t('url'))}" value="${esc(draft.url)}">`}
-                <textarea id="link-description" name="description" aria-label="${esc(t('description'))}" placeholder="${esc(t('description'))}" maxlength="1000">${esc(draft.description)}</textarea>
-                <div class="row between"><button type="button" class="quiet" data-action="cancelLink">${esc(t('cancel'))}</button><button type="submit" class="primary">${esc(t(draft.saving ? 'saving' : batch ? 'addToSelection' : 'save'))}</button></div>
-            </div>
-            <p class="link-error" role="alert" ${draft.error ? '' : 'hidden'}>${draft.error ? esc(composerError(draft)) : ''}</p>
-            ${draftWarning('links')}
-        </form>`;
+    const hideAddLink = () => Boolean(!groups.size && !hasLinkDraft(draft) && relationshipDraft && !collapsed.has(relationshipGroup));
+    const composer = linkComposer(draft, batch, false, hideAddLink());
+    const relationshipComposer = relationshipDraft ? linkComposer(relationshipDraft, false, true) : '';
     element.innerHTML = `
         ${searchable ? `<div class="searchbox link-search">
             ${icon('search', 'search-icon')}
             <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
         </div>` : ''}
-        ${inline || relationship ? '' : composer}
+        ${inline ? '' : composer}
         <div id="link-results">
-        ${batch ? '' : renderLinkedExhibits(exhibit(), draft, collapsed, composer)}
         ${[...groups.keys()].sort().map(scheme => {
             const entries = groups.get(scheme);
             const members = entries.map(({ record, link }) =>
@@ -1212,9 +1246,11 @@ function renderLinks(element, links, batch) {
                 <div>${members}</div></details>`;
         }).join('')}
             <p id="link-no-results" class="empty" role="status" hidden>${esc(t('noLinkResults'))}</p>
+            ${batch ? '' : renderLinkedExhibits(exhibit(), relationshipDraft, collapsed, relationshipComposer)}
         </div>`;
     const search = element.querySelector('#link-search');
     const empty = element.querySelector('#link-no-results');
+    const form = element.querySelector('#link-form');
     const relationshipToggle = element.querySelector('.linked-exhibits-toggle');
     relationshipToggle?.addEventListener('click', () => {
         const cards = element.querySelector('#linked-exhibits-cards');
@@ -1222,6 +1258,7 @@ function renderLinks(element, links, batch) {
         relationshipToggle.setAttribute('aria-expanded', String(!cards.hidden));
         if (cards.hidden) collapsed.add(relationshipGroup);
         else collapsed.delete(relationshipGroup);
+        form.hidden = hideAddLink();
     });
     const sections = [...element.querySelectorAll('.link-group')].map(section => {
         const scheme = section.dataset.linkScheme;
@@ -1259,7 +1296,13 @@ function renderLinks(element, links, batch) {
         filterLinks();
     });
     filterLinks();
-    const form = element.querySelector('#link-form');
+    bindLinkComposer(form, id, draft, collapsed, { batch });
+    if (relationshipDraft) bindLinkComposer(element.querySelector('#linked-exhibit-form'), id, relationshipDraft, collapsed, { relationship: true });
+}
+
+function bindLinkComposer(form, id, draft, collapsed, { batch = false, relationship = false }) {
+    const kind = relationship ? 'exhibitLinks' : 'links';
+    const store = composerDrafts(kind);
     const controls = 'input, select, textarea, button';
     if (draft.saving) form.querySelectorAll(controls).forEach(input => { input.disabled = true; });
     form.addEventListener('focusin', () => {
@@ -1275,13 +1318,13 @@ function renderLinks(element, links, batch) {
         delete draft.error;
         delete draft.errorTarget;
         form.querySelector('.link-error').hidden = true;
-        persistLinks();
+        persistLinks(kind);
     });
     form.querySelector('#link-target')?.addEventListener('change', event => {
         draft.targetId = event.target.value;
         delete draft.error;
         form.querySelector('.link-error').hidden = true;
-        persistLinks();
+        persistLinks(kind);
     });
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -1309,7 +1352,7 @@ function renderLinks(element, links, batch) {
                     const submission = JSON.stringify([title, url, description]);
                     draft.requestId = submissionId(draft.requestId, draft.submission, submission);
                     draft.submission = submission;
-                    persistLinks();
+                    persistLinks(kind);
                 }
                 payload = { action: 'putLink', title, url };
             }
@@ -1320,8 +1363,8 @@ function renderLinks(element, links, batch) {
                 })
             });
             collapsed.delete(relationship ? relationshipGroup : linkScheme(payload.url));
-            delete linkDrafts[id];
-            persistLinks();
+            delete store[id];
+            persistLinks(kind);
             acceptSnapshot(result.snapshot);
             announce(batch ? selectionCount('savedToExhibits', targets.length) : t('saved'));
         } catch (error) {
@@ -1331,8 +1374,8 @@ function renderLinks(element, links, batch) {
             if (stale) await refresh();
         } finally {
             draft.saving = false;
-            persistLinks();
-            if (composerKey() === id && tab === 'documentation' && !edit && linkDrafts[id] === draft) renderPanel();
+            persistLinks(kind);
+            if (composerKey() === id && tab === 'documentation' && !edit && store[id] === draft) renderPanel();
         }
     });
 }
@@ -1656,6 +1699,7 @@ function editorActions(record) {
 
 function hasJoinDraft(id) {
     return Object.entries(drafts).some(([key, draft]) => hasNoteDraft(draft) && draftRecipients(key).includes(id)) ||
+        hasLinkDraft(exhibitLinkDrafts[id]) ||
         Object.entries(linkDrafts).some(([key, draft]) => hasLinkDraft(draft) && draftRecipients(key).includes(id)) ||
         Object.entries(dialogDrafts).some(([key, values]) => key.split(':')[1] === id &&
             Object.values(values).some(value => typeof value === 'string' && value.trim()));
@@ -1906,16 +1950,18 @@ function editLink(id = null, relationship = false) {
     const link = relationship ? record.linkedExhibits?.find(item => item.targetId === id) :
         record.links.find(item => item.id === id);
     if (id && !link) return;
-    const pending = linkDrafts[record.id];
+    const kind = relationship ? 'exhibitLinks' : 'links';
+    const store = composerDrafts(kind);
+    const pending = store[record.id];
     if (hasLinkDraft(pending)) {
-        if (pending.id !== id || Boolean(pending.relationship) !== relationship) { announce(t('draft')); return; }
+        if (pending.id !== id) { announce(t('draft')); return; }
         pending.open = true;
     } else {
-        linkDrafts[record.id] = { open: true, id, relationship, targetId: link?.targetId || '',
+        store[record.id] = { open: true, id, targetId: link?.targetId || '',
             title: link?.title || '', url: link?.url || '', description: link?.description || '' };
     }
     if (relationship) collapsedLinkGroups[record.id]?.delete(relationshipGroup);
-    persistLinks();
+    persistLinks(kind);
     renderPanel();
     if (relationship) queueMicrotask(() => ($('#link-target + .select-button') || $('#link-target'))?.focus());
     else $('#link-title')?.focus();
@@ -2499,12 +2545,12 @@ function moveRenamedDrafts(session, saved) {
             if (draft.baseRevision === before?.revision) draft.baseRevision = after.revision;
         }
         const link = linkDrafts[source];
-        if (link?.id && !link.relationship) {
+        if (link?.id) {
             const original = before?.links.find(item => item.id === link.id);
             link.id = after.links.find(item => item.title === original?.title)?.id || link.id;
         }
     }
-    for (const store of [drafts, linkDrafts, linkSearches, collapsedLinkGroups]) {
+    for (const store of [drafts, linkDrafts, exhibitLinkDrafts, linkSearches, collapsedLinkGroups]) {
         const entries = Object.entries(store);
         for (const key of Object.keys(store)) delete store[key];
         for (const [key, value] of entries) {
@@ -2523,6 +2569,7 @@ function moveRenamedDrafts(session, saved) {
     selected = renames.get(selected) || selected;
     persistDrafts();
     persistLinks();
+    persistLinks('exhibitLinks');
     saveDraftCategory('dialogs', dialogDrafts);
 }
 
@@ -2711,7 +2758,7 @@ async function refresh() {
 let fileRefreshInFlight = false;
 function canRefreshFromFiles() {
     return !document.hidden && !edit && !statusSaving && !$('#dialog').open &&
-        !document.activeElement?.closest('#note-form, #link-form, #link-search');
+        !document.activeElement?.closest('#note-form, .link-composer, #link-search, .searchable-selection-menu');
 }
 
 async function refreshFromFiles() {
@@ -2861,6 +2908,7 @@ const actions = {
     addLink: () => editLink(),
     addLinkedExhibit: () => editLink(null, true),
     cancelLink: () => discardComposer('links'),
+    cancelExhibitLink: () => discardComposer('exhibitLinks'),
     closeDialog,
     clear: () => {
         query = '';
@@ -3133,7 +3181,7 @@ resizer.addEventListener('keydown', event => {
 });
 function persistLocalWork() {
     if (document.activeElement?.closest('#structure-form')) applyEditorField(document.activeElement);
-    persistDrafts(); persistLinks(); persistEdit();
+    persistDrafts(); persistLinks(); persistLinks('exhibitLinks'); persistEdit();
 }
 window.addEventListener('pagehide', persistLocalWork);
 window.addEventListener('pageshow', event => {

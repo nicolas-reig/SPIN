@@ -335,7 +335,7 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         const section = page.locator('.linked-exhibits');
         const heading = section.getByRole('button', { name: 'Linked exhibits', exact: true });
         const add = section.getByRole('button', { name: 'Add linked exhibit' });
-        const form = section.locator('#link-form');
+        const form = section.locator('#linked-exhibit-form');
         const card = section.locator('.link-card');
         const title = card.locator('.document-title');
         const choose = async name => {
@@ -347,11 +347,13 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         assert.equal(await add.isVisible(), true);
         await add.click();
         assert.equal(await heading.getAttribute('aria-expanded'), 'true');
+        assert.equal(await page.locator('#link-title').isHidden(), true);
         assert.equal(await form.locator('#link-title, #link-url').count(), 0);
         await choose(destination);
         await form.getByRole('textbox', { name: 'Description' }).fill('Service instructions');
         await form.getByRole('button', { name: 'Save' }).click();
         await title.getByText(destination, { exact: true }).waitFor();
+        assert.equal(await page.locator('#link-title').isVisible(), true);
         assert.equal(await card.locator('.document-url').textContent(), 'Gallery');
         assert.equal(await card.locator('a, [data-copy]').count(), 0);
         assert.equal(await card.locator('p').textContent(), 'Service instructions');
@@ -367,6 +369,79 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
         await card.waitFor({ state: 'detached' });
         assert.equal(await add.isVisible(), true);
+    } finally {
+        await context.close();
+    }
+});
+
+test('the exhibit picker searches and ranks targets while regular links stay available above it', { timeout: 90000 }, async () => {
+    const source = 'Picker test source';
+    const mostLinked = 'Zoology - Quartz display';
+    const nextLinked = 'Gallery - Silver display';
+    const names = [source, mostLinked, nextLinked, 'Picker test referrer one', 'Picker test referrer two'];
+    const id = index => String(index + 1).padStart(32, '0');
+    const incoming = [[], [], [], [1, 2], [1]];
+    for (const [index, name] of names.entries()) {
+        const folder = path.join(installation.root, 'Exponate', name);
+        await mkdir(folder);
+        await writeFile(path.join(folder, '.exhibit.json'), JSON.stringify({
+            id: id(index),
+            linkedExhibits: incoming[index].map(target => ({ targetId: id(target) }))
+        }));
+    }
+    const links = path.join(installation.root, 'Exponate', source, 'Links');
+    await mkdir(links);
+    await writeFile(path.join(links, 'Manual.url'), '[InternetShortcut]\r\nURL=https://example.invalid/manual\r\n');
+
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        const openDocumentation = async () => {
+            await page.locator('#exhibit-list [data-select=' + JSON.stringify(source) + ']').click();
+            await page.getByRole('tab', { name: 'Documentation' }).click();
+        };
+        await page.goto(origin + '/index.html?webgl=1');
+        await openDocumentation();
+        const ordinary = page.locator('#link-form');
+        const linked = page.locator('.linked-exhibits');
+        const form = linked.locator('#linked-exhibit-form');
+        const linkedTitle = linked.locator('.document-title').getByText(mostLinked, { exact: true });
+        await linked.getByRole('button', { name: 'Add linked exhibit' }).click();
+        assert.equal(await page.locator('#link-results > :last-child').getAttribute('class'), 'linked-exhibits');
+        assert.equal(await ordinary.locator('#link-title').isVisible(), true);
+
+        const picker = form.getByRole('combobox', { name: 'Choose an exhibit' });
+        await picker.press('ArrowDown');
+        const menu = page.locator('.searchable-selection-menu');
+        const search = menu.getByRole('searchbox', { name: 'Search exhibits' });
+        assert.equal(await search.evaluate(input => input === document.activeElement), true);
+        assert.equal(await menu.getByRole('option').nth(0).getAttribute('aria-selected'), 'false');
+        assert.equal(await menu.getByRole('option').nth(0).textContent().then(text => text.trim()), mostLinked);
+        assert.equal(await menu.getByRole('option').nth(1).textContent().then(text => text.trim()), nextLinked);
+        await search.fill('no matching fixture');
+        await menu.getByRole('status').waitFor();
+        assert.equal(await menu.getByRole('option').count(), 0);
+        await search.fill('QUARTZ');
+        assert.equal(await menu.getByRole('option').count(), 1);
+        await search.press('ArrowDown');
+        await page.keyboard.press('Enter');
+        assert.equal(await picker.textContent().then(text => text.trim()), mostLinked);
+        await form.getByRole('textbox', { name: 'Description' }).fill('Related equipment');
+        await ordinary.getByRole('textbox', { name: 'Title' }).fill('Separate draft');
+        await ordinary.getByRole('textbox', { name: 'URL' }).fill('https://example.invalid/draft');
+
+        await page.reload();
+        await openDocumentation();
+        assert.equal(await form.getByRole('textbox', { name: 'Description' }).inputValue(), 'Related equipment');
+        assert.equal(await ordinary.getByRole('textbox', { name: 'Title' }).inputValue(), 'Separate draft');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await linkedTitle.waitFor();
+        assert.equal(await ordinary.getByRole('textbox', { name: 'URL' }).inputValue(), 'https://example.invalid/draft');
+        await ordinary.getByRole('button', { name: 'Save' }).click();
+        await page.getByText('Separate draft', { exact: true }).waitFor();
+        assert.equal(await linkedTitle.isVisible(), true);
+        assert.equal(await page.locator('#link-results > :last-child').getAttribute('class'), 'linked-exhibits');
     } finally {
         await context.close();
     }

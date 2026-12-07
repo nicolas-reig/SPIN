@@ -288,8 +288,6 @@ The app calculates identifiers, revision hashes and content tags while reading f
 
 #### Markdown posts: `Posts/`
 
-New posts are written to `Posts/` inside each exhibit. SPIN still reads and edits existing posts in `Notizen/`, including when both folders exist. To consolidate an older exhibit, finish any open post edits before moving files. If `Posts/` is absent, rename `Notizen/` to `Posts/`. If both folders exist, move the files without overwriting any names. Keep the usual dated filename format when resolving collisions. References to photos in `../Fotos/` work from either folder.
-
 Save each post as a UTF-8 Markdown file named:
 
 ```text

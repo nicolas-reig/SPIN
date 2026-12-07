@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 final class HumanFiles
 {
-    public const POSTS_DIRECTORY = 'Posts';
-    public const LEGACY_POSTS_DIRECTORY = 'Notizen';
-
     private RequestCache $requests;
 
     public function __construct(private readonly string $root, private readonly Files $files)
@@ -80,19 +77,9 @@ final class HumanFiles
         return $result;
     }
 
-    private function noteFiles(string $exhibit): iterable
+    private static function noteId(string $folder, string $name): string
     {
-        foreach ([self::POSTS_DIRECTORY, self::LEGACY_POSTS_DIRECTORY] as $directory) {
-            $folder = $exhibit . '/' . $directory;
-            foreach ($this->files($folder, '.md') as $name => $path) {
-                yield $folder . '/' . $name => $path;
-            }
-        }
-    }
-
-    private static function noteId(string $relative): string
-    {
-        return 'n' . substr(hash('sha256', $relative), 0, 40);
+        return 'n' . substr(hash('sha256', $folder . '/' . $name), 0, 40);
     }
 
     private static function photoId(string $folder, string $name): string
@@ -124,20 +111,18 @@ final class HumanFiles
         return ['author' => $parts[1], 'when' => $when, 'extension' => strtolower($parts[4])];
     }
 
-    private function availableFilename(array $folders, string $signature, string $extension, array $reserved, DateTimeImmutable $when): string
+    private function availableFilename(string $folder, string $signature, string $extension, array $reserved, DateTimeImmutable $when): string
     {
         $used = [];
-        foreach ($folders as $folder) {
-            foreach (array_keys($this->files($folder, '')) as $name) {
-                $used[mb_strtolower($name)] = true;
-                $dated = self::datedFilename($name);
-                if ($dated && $dated['extension'] === $extension) {
-                    $used[mb_strtolower($dated['author'] . ' ' . $dated['when']->format('d_m_Y H.i') . '.' . $extension)] = true;
-                }
+        foreach (array_keys($this->files($folder, '')) as $name) {
+            $used[mb_strtolower($name)] = true;
+            $dated = self::datedFilename($name);
+            if ($dated && $dated['extension'] === $extension) {
+                $used[mb_strtolower($dated['author'] . ' ' . $dated['when']->format('d_m_Y H.i') . '.' . $extension)] = true;
             }
         }
         foreach ($reserved as $relative) {
-            if (in_array(dirname($relative), $folders, true)) {
+            if (dirname($relative) === $folder) {
                 $used[mb_strtolower(basename($relative))] = true;
             }
         }
@@ -148,33 +133,25 @@ final class HumanFiles
         return $name;
     }
 
-    private function newFile(string $folder, string $signature, string $extension, string $body, string $requestId, ?string $legacyFolder = null): string
+    private function newFile(string $folder, string $signature, string $extension, string $body, string $requestId): string
     {
-        $folders = $legacyFolder === null ? [$folder] : [$folder, $legacyFolder];
+        $this->directory($folder);
         $fingerprint = hash('sha256', $signature . "\0" . $extension . "\0" . $body);
-        // Keep the original request key so retries from before the directory change find the same post.
-        $relative = $this->requests->filename(($legacyFolder ?? $folder) . '/' . $requestId, $fingerprint, function ($reserved) use ($folder, $folders, $signature, $extension, $requestId) {
+        $relative = $this->requests->filename($folder . '/' . $requestId, $fingerprint, function ($reserved) use ($folder, $signature, $extension, $requestId) {
             $suffix = substr(hash('sha256', $requestId), 0, 12);
-            foreach ($folders as $directory) {
-                foreach (array_keys($this->files($directory, '')) as $name) {
-                    if (str_ends_with($name, ' [' . $suffix . '].' . $extension)) {
-                        return $directory . '/' . $name;
-                    }
+            foreach (array_keys($this->files($folder, '')) as $name) {
+                if (str_ends_with($name, ' [' . $suffix . '].' . $extension)) {
+                    return $folder . '/' . $name;
                 }
             }
-            return $folder . '/' . $this->availableFilename($folders, $signature, $extension, $reserved, new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')));
+            return $folder . '/' . $this->availableFilename($folder, $signature, $extension, $reserved, new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')));
         });
         $path = $this->path($relative);
-        if ($legacyFolder !== null && dirname($relative) === $legacyFolder && !file_exists($path)) {
-            $relative = $folder . '/' . basename($relative);
-            $path = $this->path($relative);
-        }
         if (file_exists($path)) {
             if (!is_file($path) || hash_file('sha256', $path) !== hash('sha256', $body)) {
                 throw new ApiError('requestConflict', 409);
             }
         } else {
-            $this->directory($folder);
             $this->write($relative, $body, true);
         }
         return basename($relative);
@@ -186,9 +163,8 @@ final class HumanFiles
         $notes = [];
         $links = [];
         $fingerprints = [];
-        foreach ($this->noteFiles($exhibit) as $relative => $path) {
-            $name = basename($relative);
-            $directory = basename(dirname($relative));
+        $noteFolder = $exhibit . '/Posts';
+        foreach ($this->files($noteFolder, '.md') as $name => $path) {
             $dated = self::datedFilename($name);
             if (!$dated) {
                 continue;
@@ -198,9 +174,8 @@ final class HumanFiles
                 continue;
             }
             $note = [
-                'id' => self::noteId($relative),
+                'id' => self::noteId($noteFolder, $name),
                 'file' => $name,
-                'directory' => $directory,
                 'author' => $dated['author'],
                 'at' => $dated['when']->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),
                 'body' => trim($body),
@@ -222,8 +197,7 @@ final class HumanFiles
                 ];
             }
             $attributionAt = $note['deleted']['at'] ?? ($note['corrections'][0]['at'] ?? null);
-            $contentName = $directory === self::LEGACY_POSTS_DIRECTORY ? $name : $directory . '/' . $name;
-            $fingerprints[] = $contentName . ':' . $note['fileHash'] . ($attributionAt === null ? '' : ':' . $attributionAt);
+            $fingerprints[] = $name . ':' . $note['fileHash'] . ($attributionAt === null ? '' : ':' . $attributionAt);
             $notes[] = $note;
         }
         usort($notes, fn($a, $b) => strcmp($b['at'], $a['at']) ?: strcmp($b['id'], $a['id']));
@@ -262,9 +236,10 @@ final class HumanFiles
 
     private function findNote(string $exhibit, string $id): ?string
     {
-        foreach ($this->noteFiles($exhibit) as $relative => $path) {
-            if (self::noteId($relative) === $id) {
-                return $relative;
+        $folder = $exhibit . '/Posts';
+        foreach ($this->files($folder, '.md') as $name => $path) {
+            if (self::noteId($folder, $name) === $id) {
+                return $name;
             }
         }
         return null;
@@ -283,6 +258,8 @@ final class HumanFiles
 
     public function saveNote(string $exhibit, string $action, array $note, string $signature, string $requestId): void
     {
+        $folder = $exhibit . '/Posts';
+        $this->directory($folder);
         $body = $action === 'deleteNote' ? 'deleted by ' . $signature . "\n" : rtrim($note['body']);
         if ($action !== 'deleteNote') {
             foreach ($note['images'] as $image) {
@@ -295,15 +272,14 @@ final class HumanFiles
             $body .= "\n";
         }
         if ($action === 'note') {
-            $this->newFile($exhibit . '/' . self::POSTS_DIRECTORY, $signature, 'md', $body, $requestId,
-                $exhibit . '/' . self::LEGACY_POSTS_DIRECTORY);
+            $this->newFile($folder, $signature, 'md', $body, $requestId);
             return;
         }
-        $relative = $this->findNote($exhibit, $note['id']) ?? throw new ApiError('notFound', 404);
-        if (hash_file('sha256', $this->path($relative)) !== ($note['fileHash'] ?? null)) {
+        $name = $this->findNote($exhibit, $note['id']) ?? throw new ApiError('notFound', 404);
+        if (hash_file('sha256', $this->path($folder . '/' . $name)) !== ($note['fileHash'] ?? null)) {
             throw new ApiError('conflict', 409);
         }
-        $this->write($relative, $body);
+        $this->write($folder . '/' . $name, $body);
     }
 
     private function findLink(string $exhibit, string $id): ?string

@@ -363,6 +363,7 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         await page.getByRole('tab', { name: 'Documentation' }).click();
         const section = page.locator('.linked-exhibits');
         const heading = section.getByRole('button', { name: 'Linked exhibits', exact: true });
+        const chevron = heading.locator('.disclosure-icon');
         const add = section.getByRole('button', { name: 'Add linked exhibit' });
         const form = section.locator('#linked-exhibit-form');
         const card = section.locator('.link-card');
@@ -371,17 +372,20 @@ test('linked exhibits can be added, edited and removed inline from Documentation
             await form.getByRole('combobox', { name: 'Choose an exhibit' }).click();
             await page.getByRole('option', { name, exact: true }).click();
         };
+        assert.equal(await chevron.count(), 0);
         await heading.click();
         assert.equal(await heading.getAttribute('aria-expanded'), 'false');
         assert.equal(await add.isVisible(), true);
         await add.click();
         assert.equal(await heading.getAttribute('aria-expanded'), 'true');
+        assert.equal(await chevron.count(), 0);
         assert.equal(await page.locator('#link-title').isHidden(), true);
         assert.equal(await form.locator('#link-title, #link-url').count(), 0);
         await choose(destination);
         await form.getByRole('textbox', { name: 'Description' }).fill('Service instructions');
         await form.getByRole('button', { name: 'Save' }).click();
         await title.getByText(destination, { exact: true }).waitFor();
+        assert.equal(await chevron.isVisible(), true);
         assert.equal(await page.locator('#link-title').isVisible(), true);
         assert.equal(await card.locator('.document-url').textContent(), 'Gallery');
         assert.equal(await card.locator('a, [data-copy]').count(), 0);
@@ -397,6 +401,7 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         await card.getByRole('button', { name: 'Remove: ' + alternate }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
         await card.waitFor({ state: 'detached' });
+        assert.equal(await chevron.count(), 0);
         assert.equal(await add.isVisible(), true);
     } finally {
         await context.close();

@@ -38,7 +38,7 @@ There are only two kinds of JSON metadata file to maintain:
 | File | Purpose |
 | --- | --- |
 | [`Assets/Floors/.floors.json`](#floor-metadata-floorsjson) | Floor names in each language and optional default camera views. |
-| [`Exponate/<exhibit name>/.exhibit.json`](#exhibit-metadata-exhibitjson) | One exhibit's floor, status, hardware instances, placement, default views and last structural editor. |
+| [`Exponate/<exhibit name>/.exhibit.json`](#exhibit-metadata-exhibitjson) | One exhibit's identity, relationships, placement, status, hardware, camera presets and last structural editor. |
 
 Both files are optional. Posts, photos and links are separate ordinary files, not JSON records. The leading dot is part of each metadata filename; enable hidden-file visibility in your file manager if needed.
 
@@ -140,18 +140,18 @@ In edit mode, the pencil beside the exhibit title changes its name. The folder i
 
 Shift-click exhibits in edit mode to select several, then choose **Join** in the inspector. Choose which exhibit to keep; its name, status and default views are retained. Hardware keeps its placement, and the other exhibits' posts, photos, links and additional files move into the retained folder only after the signed Save. The other exhibit folders are then removed. Undo and Cancel remain available before saving.
 
-Colliding dated filenames advance to the next available minute, keeping the usual naming format. Duplicate documentation titles receive ` (2)`, ` (3)` and so on before `.url`. Relative file references in Markdown are updated when files move or change name. The join adds no permanent metadata fields. Finish or discard the selected exhibits' unfinished browser drafts before joining. Hardware on different floors cannot be joined; transformations that would deform hardware through uneven shared scales are also rejected.
+Colliding dated filenames advance to the next available minute, keeping the usual naming format. Duplicate documentation titles receive ` (2)`, ` (3)` and so on before `.url`. Relative file references in Markdown are updated when files move or change name. Exhibit relationships merge into the retained exhibit. Incoming relationships follow its ID, and duplicate or self-links are removed. Finish or discard the selected exhibits' unfinished browser drafts before joining. Hardware on different floors cannot be joined; transformations that would deform hardware through uneven shared scales are also rejected.
 
 An exhibit can contain:
 
 | Item | Contents |
 | --- | --- |
-| `.exhibit.json` | Optional placement and status metadata. |
+| `.exhibit.json` | Stable identity, exhibit relationships, and optional placement and status metadata. |
 | `Posts/` | Markdown posts. |
 | `Photos/` | Photos referenced from the Markdown posts. |
 | `Links/` | Windows `.url` documentation shortcuts. |
 
-These subfolders can be absent or empty. A folder without `.exhibit.json` still appears in the app, with status **Ok**, no assigned floor and no hardware. Its posts and links remain available.
+These subfolders can be absent or empty. Create a folder directly in the exhibits root to add an unplaced exhibit. Its directory name is its title. SPIN assigns an ID on first read and creates `.exhibit.json` if needed. Posts and documentation shortcuts are available immediately, with status **Ok**, no assigned floor and no hardware by default. The service account needs write access to assign IDs.
 
 Use valid UTF-8 names compatible with Windows: avoid `<>:"/\|?*`, control characters (including DEL), surrounding whitespace, names starting with a dot, names ending in a dot, and reserved names such as `CON` or `NUL`. Names are limited to 160 UTF-8 bytes, including a file's extension when applicable. The reader skips noncanonical names rather than silently trimming them into a different path. Text entered through the app is still trimmed before a new name is validated. Avoid names that differ only in capitalization so the same dataset can be moved between operating systems.
 
@@ -219,6 +219,8 @@ The full supported structure is:
 
 | Field | Meaning | If omitted |
 | --- | --- | --- |
+| `id` | Stable exhibit ID, stored as 32 lowercase hexadecimal characters. Keep it when renaming or moving the folder. Leave it out when copying a folder as a new exhibit. | SPIN assigns and stores a new unique ID. |
+| `linkedExhibits` | Outgoing relationships, each with a destination `targetId` and an optional `description`. | No exhibit relationships. |
 | `floor` | An existing floor number. Use a JSON integer, or `null` for no assignment. | No assigned floor. A reference to a missing floor also becomes unassigned. |
 | `status` | `ok`, `problem` or `retired`; see the table below. | Ok. Unrecognized values also fall back to Ok. |
 | `transform` | Shared placement applied to the whole exhibit. | Identity: no movement or rotation, scale 1. |
@@ -282,7 +284,21 @@ In edit mode, **Focus** frames the selected hardware or exhibits. Saved views ta
 
 When a signed Save changes an exhibit's placement, the app records the automatic 3D viewing direction as `automaticFocus`. This field contains a `direction` vector and a `placement` fingerprint based on the floor, hardware models, and their transforms. Leave it out when writing metadata by hand. The app ignores it if the placement or referenced model files change. The camera fits the cached direction to the space available in the viewport, and a manually saved 3D preset still takes priority.
 
-The app calculates identifiers, revision hashes and content tags while reading files. Do not add `id`, `name`, `floorId`, `placed`, `revision`, `structureRevision`, `contentTag` or journal records to these JSON files. Structural saves rewrite `.exhibit.json` with the supported fields listed above; extra custom fields will not be preserved by that save.
+The app reads `name` from the exhibit folder and calculates revision hashes and content tags while reading files. The fields `name`, `floorId`, `placed`, `revision`, `structureRevision` and `contentTag` belong to the API response. Structural saves rewrite `.exhibit.json` with the supported fields listed above.
+
+#### Exhibit relationships
+
+Use **Documentation → Linked exhibits** to manage a source exhibit's outgoing relationships. SPIN stores them in the source folder's `.exhibit.json`:
+
+```json
+{
+    "linkedExhibits": [
+        {"targetId": "e21d792bdeda229c0aa6b0bd3d955bec", "description": "Related interactive display"}
+    ]
+}
+```
+
+A destination's ID stays the same when its folder is renamed, so existing relationships keep working. Relationships can point to exhibits on other floors or to unplaced exhibits. The map highlights a relationship when both exhibits are placed on the current floor. SPIN treats URLs in posts and documentation as ordinary links. If a target is removed, its relationship remains available to edit or delete from the source.
 
 ### Posts, photos and documentation links
 

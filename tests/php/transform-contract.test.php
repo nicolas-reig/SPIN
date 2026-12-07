@@ -58,7 +58,7 @@ try {
         'missing array' => '{"position":[1,2,3],"rotation":[0,0,0]}'
     ];
     foreach ($invalid as $case => $json) {
-        $raw = '{"floor":4,"transform":' . $json . ',"models":[{"model":' . testJson($model) . ',"transform":' . $json . '},{"model":' . testJson($model) . '},{"model":"HardwareModels/Missing.glb"}]}';
+        $raw = '{"id":"' . str_repeat('a', 32) . '","floor":4,"transform":' . $json . ',"models":[{"model":' . testJson($model) . ',"transform":' . $json . '},{"model":' . testJson($model) . '},{"model":"HardwareModels/Missing.glb"}]}';
         testWrite($metaPath, $raw);
         $record = testExhibit($store->snapshot(), $id);
         testCheck($record['transform'] === testIdentity(), 'Invalid shared transform must fall back to identity: ' . $case);

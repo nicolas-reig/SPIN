@@ -319,3 +319,55 @@ for (const [name, viewport] of [
         }
     });
 }
+
+test('linked exhibits can be added, edited and removed inline from Documentation', { timeout: 60000 }, async () => {
+    const source = 'Relationship test source';
+    const destination = 'Gallery - Relationship test destination';
+    const alternate = 'Relationship test alternate';
+    for (const name of [source, destination, alternate]) await mkdir(path.join(installation.root, 'Exponate', name));
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?webgl=1');
+        await page.locator('#exhibit-list [data-select=' + JSON.stringify(source) + ']').click();
+        await page.getByRole('tab', { name: 'Documentation' }).click();
+        const section = page.locator('.linked-exhibits');
+        const heading = section.getByRole('button', { name: 'Linked exhibits', exact: true });
+        const add = section.getByRole('button', { name: 'Add linked exhibit' });
+        const form = section.locator('#link-form');
+        const card = section.locator('.link-card');
+        const title = card.locator('.document-title');
+        const choose = async name => {
+            await form.getByRole('combobox', { name: 'Choose an exhibit' }).click();
+            await page.getByRole('option', { name, exact: true }).click();
+        };
+        await heading.click();
+        assert.equal(await heading.getAttribute('aria-expanded'), 'false');
+        assert.equal(await add.isVisible(), true);
+        await add.click();
+        assert.equal(await heading.getAttribute('aria-expanded'), 'true');
+        assert.equal(await form.locator('#link-title, #link-url').count(), 0);
+        await choose(destination);
+        await form.getByRole('textbox', { name: 'Description' }).fill('Service instructions');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await title.getByText(destination, { exact: true }).waitFor();
+        assert.equal(await card.locator('.document-url').textContent(), 'Gallery');
+        assert.equal(await card.locator('a, [data-copy]').count(), 0);
+        assert.equal(await card.locator('p').textContent(), 'Service instructions');
+        await card.locator('.note-options summary').click();
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
+        assert.equal(await form.getByRole('textbox', { name: 'Description' }).inputValue(), 'Service instructions');
+        await choose(alternate);
+        await form.getByRole('textbox', { name: 'Description' }).fill('');
+        await form.getByRole('button', { name: 'Save' }).click();
+        await title.getByText(alternate, { exact: true }).waitFor();
+        assert.equal(await card.locator('.document-url').textContent(), 'No floor');
+        await card.getByRole('button', { name: 'Remove: ' + alternate }).click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+        await card.waitFor({ state: 'detached' });
+        assert.equal(await add.isVisible(), true);
+    } finally {
+        await context.close();
+    }
+});

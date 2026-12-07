@@ -122,9 +122,8 @@ function geometryMemory(object) {
 test('linked targets change material as the arc reaches them and restore their status when selection clears', async () => {
     const { view } = makeView();
     const data = dataset();
-    view.linkPage = 'https://spin.example/';
-    data.exhibits[0].links = [{ url: 'https://spin.example/?exhibit=second' }];
-    data.exhibits[0].notes = [];
+    data.exhibits[1].stableId = 'stable-second';
+    data.exhibits[0].linkedExhibits = [{ targetId: 'stable-second' }];
     await view.setData(data, 'floor', 'first');
     const links = view.linkHighlights;
     const [first] = links.beams;
@@ -200,9 +199,8 @@ test('linked targets change material as the arc reaches them and restore their s
 test('longer exhibit links keep the same average speed and show more overlapping beams', async () => {
     const { view } = makeView();
     const data = dataset();
-    view.linkPage = 'https://spin.example/';
-    data.exhibits[0].links = [{ url: 'https://spin.example/?exhibit=second' }];
-    data.exhibits[0].notes = [];
+    data.exhibits[1].stableId = 'stable-second';
+    data.exhibits[0].linkedExhibits = [{ targetId: 'stable-second' }];
     data.exhibits.push({
         ...structuredClone(data.exhibits[0]), id: 'farther', transform: transform([-30, 1, -5])
     });

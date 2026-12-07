@@ -37,7 +37,7 @@ import { hardwareLabel, hardwareParameters, exhibitParameters, selectionParamete
 import { InspectorNavigation } from './inspector-navigation.js';
 import { installNumberDrag, updateNumberFills } from './number-drag.js';
 import { rememberedSignature, rememberSignature } from './signature.js';
-import { groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
+import { exhibitGroup, groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
 import { adaptiveExhibitName, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
 import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
@@ -87,6 +87,7 @@ let recoverableEdit = null;
 let drafts = Object.create(null), draftStore = null, cancelledDraft = null;
 let linkDrafts = Object.create(null), dialogDrafts = Object.create(null);
 const linkSearches = Object.create(null), collapsedLinkGroups = Object.create(null), draftErrors = new Set();
+const relationshipGroup = Symbol('linkedExhibits');
 function loadDrafts() {
     try {
         draftStore = new DraftStore(snapshot.datasetKey);
@@ -114,7 +115,7 @@ function loadDrafts() {
         }
         for (const [id, draft] of Object.entries(linkDrafts)) {
             if (!draft || typeof draft !== 'object') { delete linkDrafts[id]; continue; }
-            for (const key of ['title', 'url', 'description']) if (typeof draft[key] !== 'string') draft[key] = '';
+            for (const key of ['title', 'url', 'description', 'targetId']) if (typeof draft[key] !== 'string') draft[key] = '';
             draft.saving = false;
         }
     } catch {
@@ -470,7 +471,8 @@ function removeExhibit(id, origin = 'other') {
         announce(t('exhibitRemoved'), 'undo');
     };
     const createdAt = Date.parse(record.createdAt);
-    const needsWarning = record.notes.length || record.links.length || !Number.isFinite(createdAt) || Date.now() - createdAt > 10 * 60 * 1000;
+    const needsWarning = record.notes.length || record.links.length || record.linkedExhibits?.length ||
+        !Number.isFinite(createdAt) || Date.now() - createdAt > 10 * 60 * 1000;
     if (!needsWarning) { remove(); return; }
     showDialog('deleteExhibit', `<p>${adaptiveExhibitName(record.name)}</p><p class="deletion-warning">${esc(t('deleteExhibitWarning'))}</p><p class="small muted deletion-hint">${esc(t('deleteOnSave'))}</p>${footer('deleteExhibit')}`, remove);
     $('#dialog button[type=submit]').className = 'danger';
@@ -946,21 +948,22 @@ function noteHTML(n, record, batch = false) {
 }
 
 function linkHTML(link, source = null) {
+    const linked = Boolean(link.targetId);
+    const relationship = linked ? 'data-exhibit-link' : '';
+    const label = `<span class="document-label">
+        <span class="document-title">${esc(link.title)}</span>
+        <small class="document-url">${esc(link.subtitle ?? link.url)}</small>
+    </span>`;
     return `<article class="link-card">
         ${source ? contentSource(source) : ''}
-        <a class="document-open" href="${esc(link.url)}" ${opensInBrowser(link.url) ? 'target="_blank"' : ''} rel="noopener noreferrer" title="${esc(link.url)}">
-            <span class="document-label">
-                <span class="document-title">${esc(link.title)}</span>
-                <small class="document-url">${esc(link.url)}</small>
-            </span>
-            ${icon('link')}
-        </a>
+        ${linked ? `<div class="document-open">${label}</div>` :
+            `<a class="document-open" href="${esc(link.url)}" ${opensInBrowser(link.url) ? 'target="_blank"' : ''} rel="noopener noreferrer" title="${esc(link.url)}">${label}${icon('link')}</a>`}
         ${link.description ? `<p>${esc(link.description)}</p>` : ''}
-        <div class="link-actions">
-            <button type="button" class="icon-button" data-copy="${esc(link.url)}" aria-label="${esc(t('copy') + ': ' + link.title)}" title="${esc(t('copy'))}">${icon('copy')}</button>
+        <div class="link-actions${linked ? ' linked-exhibit-actions' : ''}">
+            ${linked ? '' : `<button type="button" class="icon-button" data-copy="${esc(link.url)}" aria-label="${esc(t('copy') + ': ' + link.title)}" title="${esc(t('copy'))}">${icon('copy')}</button>`}
             ${source ? '' : `<div class="item-actions">
-                <details class="note-options"><summary class="icon-button" aria-label="${esc(t('more'))}" title="${esc(t('more'))}">${icon('ellipsis')}</summary><div class="popover"><button type="button" data-edit-link="${esc(link.id)}">${icon('pencil-line')}<span>${esc(t('edit'))}</span></button></div></details>
-                <button type="button" class="icon-button danger" data-delete-link="${esc(link.id)}" aria-label="${esc(t('remove') + ': ' + link.title)}" title="${esc(t('remove'))}">${icon('trash')}</button>
+                <details class="note-options"><summary class="icon-button" aria-label="${esc(t('more'))}" title="${esc(t('more'))}">${icon('ellipsis')}</summary><div class="popover"><button type="button" data-edit-link="${esc(link.id)}" ${relationship}>${icon('pencil-line')}<span>${esc(t('edit'))}</span></button></div></details>
+                <button type="button" class="icon-button danger" data-delete-link="${esc(link.id)}" ${relationship} aria-label="${esc(t('remove') + ': ' + link.title)}" title="${esc(t('remove'))}">${icon('trash')}</button>
             </div>`}
         </div>
     </article>`;
@@ -1134,13 +1137,46 @@ function renderPanel() {
 
 const linkScheme = url => new URL(url).protocol.slice(0, -1);
 
+function linkedExhibitCard(link, target) {
+    return { ...link, id: link.targetId, title: target ? displayName(target) : t('linkedExhibitMissing'),
+        subtitle: target ? exhibitGroup(target.name) || titleFloor(target.floorId) : link.targetId };
+}
+
+function linkedExhibitPicker(source, draft) {
+    const used = new Set((source.linkedExhibits || []).map(link => link.targetId));
+    const choices = data().exhibits.filter(record => record.stableId && record.id !== source.id &&
+        (!used.has(record.stableId) || record.stableId === draft.id));
+    choices.sort((a, b) => a.name.localeCompare(b.name, lang(), { sensitivity: 'base', numeric: true }));
+    return `<select id="link-target" name="targetId" data-exhibit-names aria-label="${esc(t('linkedExhibitPicker'))}">
+        ${options([['', t('linkedExhibitPicker')], ...choices.map(record => [record.stableId, displayName(record)])], draft.targetId)}</select>`;
+}
+
+function renderLinkedExhibits(source, draft, collapsed, composer) {
+    const targets = new Map(data().exhibits.map(record => [record.stableId, record]));
+    const links = source.linkedExhibits || [];
+    const inline = draft.relationship && links.some(link => link.targetId === draft.id);
+    const open = !collapsed.has(relationshipGroup);
+    return `<section class="linked-exhibits">
+        <div class="linked-exhibits-heading">
+            <button type="button" class="linked-exhibits-toggle" aria-expanded="${open}" aria-controls="linked-exhibits-cards">
+                ${icon('chevron-right', 'disclosure-icon')}<span class="link-group-label">${esc(t('linkedExhibits'))}</span></button>
+            ${iconButton('addLinkedExhibit', 'addLinkedExhibit', 'plus', '')}
+            <span class="link-group-count">${links.length}</span>
+        </div>
+        <div id="linked-exhibits-cards" ${open ? '' : 'hidden'}>
+            ${draft.relationship && !inline ? composer : ''}
+            ${links.map(link => inline && link.targetId === draft.id ? composer : linkHTML(linkedExhibitCard(link, targets.get(link.targetId)))).join('')}
+        </div></section>`;
+}
+
 function renderLinks(element, links, batch) {
     const id = composerKey();
     const draft = linkDrafts[id] ||= { open: batch, id: null, title: '', url: '', description: '' };
     const collapsed = collapsedLinkGroups[id] ||= new Set();
     const searchable = links.length > 6;
     if (!searchable) delete linkSearches[id];
-    const inline = !batch && links.some(({ link }) => link.id === draft.id);
+    const relationship = !batch && draft.relationship;
+    const inline = !batch && !relationship && links.some(({ link }) => link.id === draft.id);
     const groups = new Map();
     for (const entry of links) {
         const scheme = linkScheme(entry.link.url);
@@ -1148,9 +1184,9 @@ function renderLinks(element, links, batch) {
         groups.get(scheme).push(entry);
     }
     const composer = `        <form class="composer link-composer ${draft.open ? 'composing' : ''}" id="link-form" novalidate>
-            <input id="link-title" name="title" aria-label="${esc(t('title'))}" placeholder="${esc(t(draft.open ? 'title' : 'addLink'))}" maxlength="160" value="${esc(draft.title)}">
+            ${relationship ? linkedExhibitPicker(exhibit(), draft) : `<input id="link-title" name="title" aria-label="${esc(t('title'))}" placeholder="${esc(t(draft.open ? 'title' : 'addLink'))}" maxlength="160" value="${esc(draft.title)}">`}
             <div class="link-fields" ${draft.open ? '' : 'hidden'}>
-                <input id="link-url" name="url" type="text" inputmode="url" aria-label="${esc(t('url'))}" placeholder="${esc(t('url'))}" value="${esc(draft.url)}">
+                ${relationship ? '' : `<input id="link-url" name="url" type="text" inputmode="url" aria-label="${esc(t('url'))}" placeholder="${esc(t('url'))}" value="${esc(draft.url)}">`}
                 <textarea id="link-description" name="description" aria-label="${esc(t('description'))}" placeholder="${esc(t('description'))}" maxlength="1000">${esc(draft.description)}</textarea>
                 <div class="row between"><button type="button" class="quiet" data-action="cancelLink">${esc(t('cancel'))}</button><button type="submit" class="primary">${esc(t(draft.saving ? 'saving' : batch ? 'addToSelection' : 'save'))}</button></div>
             </div>
@@ -1162,8 +1198,10 @@ function renderLinks(element, links, batch) {
             ${icon('search', 'search-icon')}
             <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
         </div>` : ''}
-        ${inline ? '' : composer}
-        <div id="link-results">${[...groups.keys()].sort().map(scheme => {
+        ${inline || relationship ? '' : composer}
+        <div id="link-results">
+        ${batch ? '' : renderLinkedExhibits(exhibit(), draft, collapsed, composer)}
+        ${[...groups.keys()].sort().map(scheme => {
             const entries = groups.get(scheme);
             const members = entries.map(({ record, link }) =>
                 inline && link.id === draft.id ? composer : linkHTML(link, batch ? record : null)).join('');
@@ -1175,6 +1213,14 @@ function renderLinks(element, links, batch) {
         </div>`;
     const search = element.querySelector('#link-search');
     const empty = element.querySelector('#link-no-results');
+    const relationshipToggle = element.querySelector('.linked-exhibits-toggle');
+    relationshipToggle?.addEventListener('click', () => {
+        const cards = element.querySelector('#linked-exhibits-cards');
+        cards.hidden = !cards.hidden;
+        relationshipToggle.setAttribute('aria-expanded', String(!cards.hidden));
+        if (cards.hidden) collapsed.add(relationshipGroup);
+        else collapsed.delete(relationshipGroup);
+    });
     const sections = [...element.querySelectorAll('.link-group')].map(section => {
         const scheme = section.dataset.linkScheme;
         const cards = [...section.lastElementChild.children];
@@ -1212,7 +1258,8 @@ function renderLinks(element, links, batch) {
     });
     filterLinks();
     const form = element.querySelector('#link-form');
-    if (draft.saving) form.querySelectorAll('input, textarea, button').forEach(input => { input.disabled = true; });
+    const controls = 'input, select, textarea, button';
+    if (draft.saving) form.querySelectorAll(controls).forEach(input => { input.disabled = true; });
     form.addEventListener('focusin', () => {
         if (!draft.open) {
             draft.open = true;
@@ -1228,6 +1275,12 @@ function renderLinks(element, links, batch) {
         form.querySelector('.link-error').hidden = true;
         persistLinks();
     });
+    form.querySelector('#link-target')?.addEventListener('change', event => {
+        draft.targetId = event.target.value;
+        delete draft.error;
+        form.querySelector('.link-error').hidden = true;
+        persistLinks();
+    });
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (draft.saving) return;
@@ -1235,28 +1288,36 @@ function renderLinks(element, links, batch) {
         const targets = batch ? batchTargets() : null;
         draft.saving = true;
         form.querySelector('button[type=submit]').textContent = t('saving');
-        form.querySelectorAll('input, textarea, button').forEach(input => { input.disabled = true; });
+        form.querySelectorAll(controls).forEach(input => { input.disabled = true; });
         delete draft.errorTarget;
         try {
-            const title = draft.title.trim(), description = draft.description.trim();
-            if (!title) throw Error('invalidInput');
-            const url = documentUrl(draft.url);
-            if (!url) throw Error('invalidUrl');
-            draft.url = url;
-            form.querySelector('#link-url').value = url;
-            if (batch) {
-                const submission = JSON.stringify([title, url, description]);
-                draft.requestId = submissionId(draft.requestId, draft.submission, submission);
-                draft.submission = submission;
-                persistLinks();
+            const description = draft.description.trim();
+            let payload;
+            if (relationship) {
+                if (!draft.targetId) throw Error('invalidExhibitLink');
+                payload = { action: 'putExhibitLink', targetId: draft.targetId };
+            } else {
+                const title = draft.title.trim();
+                if (!title) throw Error('invalidInput');
+                const url = documentUrl(draft.url);
+                if (!url) throw Error('invalidUrl');
+                draft.url = url;
+                form.querySelector('#link-url').value = url;
+                if (batch) {
+                    const submission = JSON.stringify([title, url, description]);
+                    draft.requestId = submissionId(draft.requestId, draft.submission, submission);
+                    draft.submission = submission;
+                    persistLinks();
+                }
+                payload = { action: 'putLink', title, url };
             }
             const result = await api.save({
-                action: 'putLink', title, url, description, requestId: batch ? draft.requestId : uid(),
+                ...payload, description, requestId: batch ? draft.requestId : uid(),
                 ...(batch ? { targets } : {
                     exhibitId: current.id, linkId: draft.id, baseRevision: current.revision, contentTag: current.contentTag
                 })
             });
-            collapsed.delete(linkScheme(url));
+            collapsed.delete(relationship ? relationshipGroup : linkScheme(payload.url));
             delete linkDrafts[id];
             persistLinks();
             acceptSnapshot(result.snapshot);
@@ -1834,31 +1895,36 @@ async function changeStatus(chosenStatus) {
     }
 }
 
-function editLink(id = null) {
+function editLink(id = null, relationship = false) {
     const record = exhibit();
-    const link = record.links.find(item => item.id === id);
+    if (!record || edit || isContentBatch()) return;
+    const link = relationship ? record.linkedExhibits?.find(item => item.targetId === id) :
+        record.links.find(item => item.id === id);
     if (id && !link) return;
     const pending = linkDrafts[record.id];
     if (hasLinkDraft(pending)) {
-        if (pending.id !== id) { announce(t('draft')); return; }
+        if (pending.id !== id || Boolean(pending.relationship) !== relationship) { announce(t('draft')); return; }
         pending.open = true;
-        renderPanel();
-        $('#link-title')?.focus();
-        return;
+    } else {
+        linkDrafts[record.id] = { open: true, id, relationship, targetId: link?.targetId || '',
+            title: link?.title || '', url: link?.url || '', description: link?.description || '' };
     }
-    linkDrafts[record.id] = { open: true, id, title: link?.title || '', url: link?.url || '', description: link?.description || '' };
+    if (relationship) collapsedLinkGroups[record.id]?.delete(relationshipGroup);
     persistLinks();
     renderPanel();
-    $('#link-title')?.focus();
+    if (relationship) queueMicrotask(() => ($('#link-target + .select-button') || $('#link-target'))?.focus());
+    else $('#link-title')?.focus();
 }
 
-function deleteLink(id) {
+function deleteLink(id, relationship) {
     const record = exhibit();
-    const link = record.links.find(item => item.id === id);
+    const link = relationship ? record.linkedExhibits?.find(item => item.targetId === id) :
+        record.links.find(item => item.id === id);
     if (!link) return;
-    showDialog('remove', `<p>${esc(link.title)}</p>${footer('remove')}`, async (form, element) => {
+    const title = relationship ? linkedExhibitCard(link, data().exhibits.find(item => item.stableId === id)).title : link.title;
+    showDialog('remove', `<p>${esc(title)}</p>${footer('remove')}`, async (form, element) => {
         const result = await api.save({
-            action: 'deleteLink', exhibitId: record.id, linkId: id,
+            action: relationship ? 'deleteExhibitLink' : 'deleteLink', exhibitId: record.id, linkId: id,
             baseRevision: record.revision, contentTag: record.contentTag, requestId: uid()
         });
         closeDialog(element);
@@ -2428,7 +2494,7 @@ function moveRenamedDrafts(session, saved) {
             if (draft.baseRevision === before?.revision) draft.baseRevision = after.revision;
         }
         const link = linkDrafts[source];
-        if (link?.id) {
+        if (link?.id && !link.relationship) {
             const original = before?.links.find(item => item.id === link.id);
             link.id = after.links.find(item => item.title === original?.title)?.id || link.id;
         }
@@ -2788,6 +2854,7 @@ const actions = {
     },
     noteConflict,
     addLink: () => editLink(),
+    addLinkedExhibit: () => editLink(null, true),
     cancelLink: () => discardComposer('links'),
     closeDialog,
     clear: () => {
@@ -2867,8 +2934,8 @@ document.addEventListener('click', async event => {
             $('#note-body').focus();
             return;
         }
-        if (element.dataset.editLink) { editLink(element.dataset.editLink); return; }
-        if (element.dataset.deleteLink) { deleteLink(element.dataset.deleteLink); return; }
+        if (element.dataset.editLink) { editLink(element.dataset.editLink, element.hasAttribute('data-exhibit-link')); return; }
+        if (element.dataset.deleteLink) { deleteLink(element.dataset.deleteLink, element.hasAttribute('data-exhibit-link')); return; }
         if (element.dataset.copy) {
             try { await copyText(element.dataset.copy); announce(t('copied')); }
             catch { announce(t('copyFailed')); }

@@ -75,10 +75,12 @@ export function duplicateExhibit(record, records) {
     copy.transform.position[0] += 2;
     copy.notes = [];
     copy.links = [];
+    copy.linkedExhibits = [];
     copy.revision = null;
     copy.createdAt = new Date().toISOString();
     delete copy.contentTag;
     delete copy.joinedFrom;
+    delete copy.stableId;
     return copy;
 }
 

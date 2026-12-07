@@ -105,7 +105,6 @@ export class MapView {
         if (params.has('no3d')) throw Error('mapUnavailable');
         const style = params.get('map2d');
         this.topStyle = ['shaded', 'height', 'thickness'].includes(style) ? style : 'thickness';
-        this.linkPage = location.href;
         this.linkMotion = matchMedia('(prefers-reduced-motion: reduce)');
         this.onLinkMotionChange = () => this.requestRender();
         this.linkMotion.addEventListener('change', this.onLinkMotionChange);
@@ -638,8 +637,8 @@ export class MapView {
                 holder.traverse(mesh => { if (mesh.isMesh) mesh.material = material; });
             }
         }
-        if (!this.editing && this.linkPage && this.floor) {
-            const connections = exhibitLinks(this.data, this.selection, this.floor.id, this.linkPage);
+        if (!this.editing && this.data && this.floor) {
+            const connections = exhibitLinks(this.data, this.selection, this.floor.id);
             if (connections.length) {
                 this.linkHighlights ??= new MapExhibitLinks(this.scene);
                 this.linkHighlights.set(connections, this.objects);

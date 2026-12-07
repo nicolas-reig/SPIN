@@ -206,7 +206,8 @@ export class PanelMotion {
         });
     }
 
-    update(context, exhibits = this.exhibits, { origin = 'other', replace = false } = {}) {
+    update(context, exhibits = this.exhibits, { origin = 'other', replace = false, animateSidebar = true } = {}) {
+        if (!animateSidebar && this.left.active) this.left.cancel(0);
         const changed = context !== this.context;
         const transition = this.transition(context, exhibits, { replace });
         const previousExhibits = this.exhibits;
@@ -253,7 +254,7 @@ export class PanelMotion {
                     this.enter({ fresh: true });
                 } else if (transition === 'enter') this.enter({ fresh: exhibits.length > 1 });
             }
-            if (changed && origin === 'sidebar' && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
+            if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
                 this.left.move(0, { position: 0, velocity: 230 / panelTimeScale });
             }
             this.displayed = true;

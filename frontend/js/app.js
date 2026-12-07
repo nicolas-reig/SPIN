@@ -1,4 +1,4 @@
-import { WallEditor } from './wall-editor.js';
+import { WallEditor, wallAction } from './wall-editor.js';
 import { installControlMotion } from './control-motion.js';
 import {
     Api, submissionId,
@@ -38,7 +38,7 @@ import { InspectorNavigation } from './inspector-navigation.js';
 import { installNumberDrag, updateNumberFills } from './number-drag.js';
 import { rememberedSignature, rememberSignature } from './signature.js';
 import { exhibitGroup, groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
-import { adaptiveExhibitName, installAdaptiveExhibitNames } from './exhibit-label.js';
+import { adaptiveExhibitName, exhibitNameWithAction, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
 import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
 let noteEditor = null;
@@ -146,6 +146,7 @@ const batchTargets = () => selectedExhibits().map(record => ({
 }));
 const floor = () => data()?.floors.find(f => f.id === floorId);
 let wallEditing = false;
+let wallQuery = '';
 const walls = () => edit?.value.wallEdits?.[floorId]?.walls || floor()?.walls || [];
 const wallEditor = new WallEditor({
     map: () => map,
@@ -166,7 +167,7 @@ const wallEditor = new WallEditor({
                 revision: previous ? previous.revision : current.wallsRevision ?? null,
                 walls: items
             };
-        }, { rebuild });
+        }, { rebuild, updateList: rebuild });
         const add = $('[data-action=newWall]');
         if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
     },
@@ -184,10 +185,11 @@ const wallEditor = new WallEditor({
     },
     notify: (key, confirm) => {
         if (!confirm) { announce(t(key)); return; }
-        showDialog('removeWall', `<p>${esc(t(key))}</p>${footer('remove')}`, () => {
+        const dialog = showDialog('removeWall', `<p>${esc(t(key))}</p>${footer('remove')}`, () => {
             closeDialog();
             confirm();
         });
+        dialog.querySelector('button[type=submit]').className = 'danger';
     }
 });
 const wallActive = () => Boolean(edit && wallEditing);
@@ -207,6 +209,7 @@ function switchWallEditor(active) {
     numberDrag?.cancel();
     wallEditor.reset();
     wallEditing = active;
+    wallQuery = '';
     if (active) mapMode = 'top';
     render();
     syncEditTools();
@@ -564,9 +567,14 @@ function renderSidebar() {
     const heading = edit ? 'editingShort' : 'exhibits';
     $('#sidebar').setAttribute('aria-label', t(heading));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t(heading))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '') :
+        <div class="sidebar-title row between"><h2>${esc(t(heading))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '', 'drawWallHint') :
             edit ? iconButton('newExhibit', 'newExhibit', 'plus') : ''}</div>
-        <div class="search-row">
+        ${wallActive() ? `<div class="search-row" id="wall-search-row" hidden>
+            <div class="searchbox">
+                ${icon('search', 'search-icon')}
+                <input id="wall-search" type="search" value="${esc(wallQuery)}" placeholder="${esc(t('searchWalls'))}" aria-label="${esc(t('searchWalls'))}" autocomplete="off">
+            </div>
+        </div>` : `<div class="search-row">
             <div class="searchbox">
                 ${icon('search', 'search-icon')}
                 <input id="search" type="search" value="${esc(query)}" placeholder="${esc(t('searchShort'))}" aria-label="${esc(t('search'))}" autocomplete="off">
@@ -588,7 +596,7 @@ function renderSidebar() {
         </div>
         <div class="active-filters" ${filtered ? '' : 'hidden'}>
             <span id="filter-description"></span>${iconButton('clear', 'clear', 'x')}
-        </div>
+        </div>`}
         <div class="exhibit-list" id="exhibit-list"></div>
         <div class="sidebar-footer">
             <div class="row between">
@@ -599,8 +607,12 @@ function renderSidebar() {
                 ${appMenu()}
             </div>
         </div>`;
-    $('#search').addEventListener('input', e => {
+    $('#search')?.addEventListener('input', e => {
         query = e.target.value;
+        renderList();
+    });
+    $('#wall-search')?.addEventListener('input', e => {
+        wallQuery = e.target.value;
         renderList();
     });
     for (const [selector, setter] of [
@@ -637,7 +649,9 @@ function fitSidebar() {
         const measure = document.createElement('div');
         measure.className = 'exhibit-measure';
         measure.setAttribute('aria-hidden', 'true');
-        measure.innerHTML = data().exhibits.map(record => exhibitLabel(record)).join('');
+        measure.innerHTML = wallActive()
+            ? walls().map(wall => `<span class="exhibit-label"><span class="exhibit-name">${esc(wall.name)}</span></span>`).join('')
+            : data().exhibits.map(record => exhibitLabel(record)).join('');
         sidebar.append(measure);
         let contentWidth = 0;
         for (const label of measure.children) contentWidth = Math.max(contentWidth, label.getBoundingClientRect().width);
@@ -645,7 +659,7 @@ function fitSidebar() {
         const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
         measure.remove();
         // Reserve row padding, action or status space, and a scrollbar gutter.
-        const width = Math.ceil(contentWidth + padding + 24 + (edit ? 106 : 32) + 16);
+        const width = Math.ceil(contentWidth + padding + 24 + (wallActive() ? 70 : edit ? 106 : 32) + 16);
         document.documentElement.style.setProperty('--list-content', width + 'px');
     });
 }
@@ -657,15 +671,31 @@ function renderList() {
     if (wallActive()) {
         const list = $('#exhibit-list');
         const currentFloor = floor();
+        const searchRow = $('#wall-search-row');
+        const available = walls();
+        searchRow.hidden = !currentFloor || currentFloor.wallsInvalid || available.length <= 8;
+        fitSidebar();
         if (!currentFloor || currentFloor.wallsInvalid) {
             list.innerHTML = `<p class="error" role="status">${esc(t(currentFloor ? 'invalidWalls' : 'noFloor'))}</p>`;
             return;
         }
-        const focused = document.activeElement?.dataset.wallSidebar;
-        list.innerHTML = walls().map(wall => `<button type="button" class="wall-list-item quiet" data-wall-sidebar="${esc(wall.id)}"
-            aria-pressed="${wall.id === wallEditor.selected}" ${wallEditor.draft ? 'disabled' : ''}>${esc(wall.name)}</button>`).join('') ||
-            `<p class="small muted">${esc(t('noWalls'))}</p>`;
-        if (focused) list.querySelector('[data-wall-sidebar=' + CSS.escape(focused) + ']')?.focus({ preventScroll: true });
+        const focused = document.activeElement?.closest('[data-wall-entry]');
+        const action = document.activeElement?.dataset.action;
+        const query = searchRow.hidden ? '' : wallQuery.trim().toLocaleLowerCase(lang());
+        const visible = available.filter(wall => wall.name.toLocaleLowerCase(lang()).includes(query));
+        list.innerHTML = visible.map(wall => {
+            const active = wall.id === wallEditor.selected;
+            const name = active ? exhibitNameWithAction(wall.name, wallAction('renameWall', wall.name)) : esc(wall.name);
+            return `<div class="exhibit-entry ${active ? 'active' : ''}" data-wall-entry="${esc(wall.id)}">
+                <button type="button" class="exhibit-row" data-wall-sidebar="${esc(wall.id)}" aria-label="${esc(wall.name)}" aria-pressed="${active}" ${wallEditor.draft ? 'disabled' : ''}></button>
+                <span class="exhibit-label"><span class="exhibit-name exhibit-title-line" ${active ? '' : 'aria-hidden="true"'}>${name}</span></span>
+                ${active ? `<div class="item-actions exhibit-actions">${wallAction('removeWall', wall.name)}</div>` : ''}
+            </div>`;
+        }).join('') || `<p class="empty" role="status">${esc(t(query ? 'noResults' : 'noWalls'))}</p>`;
+        if (focused && document.activeElement === document.body) {
+            const entry = list.querySelector(`[data-wall-entry="${CSS.escape(focused.dataset.wallEntry)}"]`);
+            (entry?.querySelector(action ? `[data-action="${action}"]` : '[data-wall-sidebar]') || entry?.querySelector('[data-wall-sidebar]'))?.focus({ preventScroll: true });
+        }
         return;
     }
     const focused = document.activeElement?.closest('#exhibit-list [data-select]');
@@ -765,8 +795,9 @@ function renderTransformToolbar() {
     if (wallActive()) {
         toolbar.hidden = !floor() || Boolean(floor().wallsInvalid);
         toolbar.setAttribute('aria-label', t('wallTools'));
-        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'wall-tool'], ['door', 'doorTool', 'door-closed']].map(([tool, label, name]) =>
-            iconButton(label, 'wallTool:' + tool, name, `aria-pressed="${wallEditor.tool === tool}"`)).join('')}</div>`;
+        const wallHelp = wallEditor.draft || wallEditor.drawing ? 'drawWallHint' : 'wallCurveHint';
+        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'wall-tool', wallHelp], ['door', 'doorTool', 'door-closed', 'doorBrushHint']].map(([tool, label, name, help]) =>
+            iconButton(label, 'wallTool:' + tool, name, `aria-pressed="${wallEditor.tool === tool}"`, help)).join('')}</div>`;
         toolbar.querySelectorAll('button').forEach(control => control.addEventListener('pointerdown', event => {
             // Committing a focused wall field rebuilds the toolbar. Keep the button
             // attached until its click can dispatch the tool change.
@@ -1026,7 +1057,8 @@ function renderInspector({ origin = 'other', focusSelection = false, replaceSele
     renderInspectorEditActions();
     if (edit && !wallEditing && !creationOpen && !editConflict?.open) inspectorNavigation.update(editSelection, hardwareSelection, { previous: navigation, focus: focusSelection });
     else inspectorNavigation.reset();
-    if (panelMotion.update(context, ids, { origin, replace: replaceSelection })) {
+    const animateSidebar = !$('#sidebar .active-filters:not([hidden])');
+    if (panelMotion.update(context, ids, { origin, replace: replaceSelection, animateSidebar })) {
         const title = $('#inspector h1')?.textContent;
         const message = `${t('detail')}: ${title}`;
         if (title && $('#inspector-update').textContent !== message) $('#inspector-update').textContent = message;
@@ -1203,7 +1235,7 @@ function renderLinkedExhibits(source, draft, collapsed, composer) {
     return `<section class="linked-exhibits">
         <div class="linked-exhibits-heading">
             <button type="button" class="linked-exhibits-toggle" aria-expanded="${open}" aria-controls="linked-exhibits-cards">
-                ${icon('chevron-right', 'disclosure-icon')}<span class="link-group-label">${esc(t('linkedExhibits'))}</span></button>
+                ${links.length ? icon('chevron-right', 'disclosure-icon') : ''}<span class="link-group-label">${esc(t('linkedExhibits'))}</span></button>
             ${iconButton('addLinkedExhibit', 'addLinkedExhibit', 'plus', '')}
             <span class="link-group-count">${links.length}</span>
         </div>
@@ -2088,7 +2120,7 @@ function changed(origin = 'other') {
     syncUrl();
 }
 
-function applyEdit(change, { rebuild = false, reset = false, origin = 'other' } = {}) {
+function applyEdit(change, { rebuild = false, reset = false, origin = 'other', updateList = true } = {}) {
     if (!edit || editSave?.saving) return false;
     const didChange = edit.change(state => {
         change(state);
@@ -2102,7 +2134,7 @@ function applyEdit(change, { rebuild = false, reset = false, origin = 'other' } 
     if (editSave) editSave.error = null;
     if (editSave) editSave.requestId = uid();
     persistEdit();
-    renderList();
+    if (updateList) renderList();
     renderEditBar();
     if (rebuild) renderInspector({ origin });
     renderMapUI();
@@ -2946,6 +2978,18 @@ function selectWallTool(tool) {
     $(`[data-action="wallTool:${tool}"]`)?.focus({ preventScroll: true });
 }
 
+function renameWall() {
+    const wall = wallActive() && wallEditor.wall();
+    if (!wall || editSave?.saving) return;
+    showDialog('renameWall', `<div class="field"><label for="wall-name">${esc(t('name'))}</label><input id="wall-name" name="name" value="${esc(wall.name)}" maxlength="160" required autocomplete="off"></div>${footer('renameWall')}`, values => {
+        const name = String(values.get('name') || '').trim();
+        if (!name || new TextEncoder().encode(name).length > 160 || /[\x00-\x1f\x7f]/.test(name)) throw Error('invalidWallName');
+        closeDialog();
+        wallEditor.update(current => { current.name = name; });
+    }, 'renameWall:' + wall.id);
+    $('#wall-name').select();
+}
+
 const actions = {
     'wallEditor:on': () => switchWallEditor(true),
     'wallEditor:off': () => switchWallEditor(false),
@@ -2955,6 +2999,10 @@ const actions = {
     },
     'wallTool:wall': () => selectWallTool('wall'),
     'wallTool:door': () => selectWallTool('door'),
+    renameWall,
+    removeWall: () => {
+        if (wallActive() && !editSave?.saving) wallEditor.command('remove');
+    },
     settings: () => {
         const url = new URL('settings.html', location.href);
         url.searchParams.set('return', location.pathname + location.search + location.hash);

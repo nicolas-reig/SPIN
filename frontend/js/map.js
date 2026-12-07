@@ -10,7 +10,7 @@ import { coordinateNumber, coordinateVector, focusPlacement } from './domain.js'
 
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { cameraMode, cameraOffset, navigationGesture, orbitState, orbitOffset, viewKey } from './camera.js';
+import { cameraMode, cameraOffset, navigationGesture, orbitState, orbitOffset } from './camera.js';
 import { colorMode, colorScheme, onColorModeChange } from './colors.js';
 import { TopView } from './top-view.js';
 import { dispose, disposeMaterials, replaceMaterials } from './model-resources.js';
@@ -824,7 +824,7 @@ export class MapView {
         step();
     }
     home() {
-        const preset = this.floor?.views?.[viewKey(this.mode)];
+        const preset = this.mode === 'perspective' ? this.floor?.views?.['3D'] : null;
         if (preset) {
             this.applyView(preset);
             return;
@@ -837,7 +837,8 @@ export class MapView {
         const scale = Math.min(1, boundsScale(box) / 10);
         const span = Math.max(size.x, size.z, 10 * scale);
         const view = frameBounds(box, this.framingDirection(), this.framingAspect(), {
-            distance: span * 1.6, span: span * .65, perspective: this.mode !== 'top', ...this.framingPadding()
+            distance: span * 1.6, span: span * (this.mode === 'top' ? .8 : .65),
+            perspective: this.mode !== 'top', ...this.framingPadding()
         });
         this.frameTarget(new THREE.Vector3(...view.target), new THREE.Vector3(...view.target).distanceTo(new THREE.Vector3(...view.position)), view.span);
     }
@@ -940,7 +941,7 @@ export class MapView {
     automaticView(objects, mode = this.mode, exhibit = null) {
         mode = cameraMode(mode);
         const padding = this.framingPadding(), aspect = this.framingAspect();
-        const factor = mode === 'top' ? .82 : perspectiveFocusPadding;
+        const factor = mode === 'top' ? .64 : perspectiveFocusPadding;
         const focusPadding = { horizontal: padding.horizontal * factor, vertical: padding.vertical * factor };
         if (mode === 'perspective' && exhibit && objects.length === 1 && this.floor && this.key === this.installedKey) {
             const box = new THREE.Box3().setFromObject(objects[0]);
@@ -954,11 +955,14 @@ export class MapView {
             geometry.box.copy(this.sceneBounds());
             geometry.points = boundsCorners(geometry.box);
         }
+        // Show at least six metres of context across the clear viewport on a full-size map.
+        const minSpan = mode === 'top' ? 3 * Math.min(1, boundsScale(this.sceneBounds()) / 10) /
+            Math.min(aspect * padding.horizontal, padding.vertical) : 0;
         const options = { aspect, direction: this.camera.position.clone().sub(this.controls.target),
-            padding: focusPadding, occluders: this.root.children };
+            minSpan, padding: focusPadding, occluders: this.root.children };
         const view = (mode === 'top' ? birdFocusView : nextBestView)(geometry, options);
         return view?.position[1] >= 0 ? view : frameBounds(geometry.box, this.framingDirection(mode), options.aspect,
-            { perspective: mode !== 'top', ...padding });
+            { span: minSpan, perspective: mode !== 'top', ...(mode === 'top' ? focusPadding : padding) });
     }
     applyView(preset, mode = this.mode, options = {}) {
         if (!preset) return;
@@ -1045,14 +1049,14 @@ export class MapView {
             const group = this.objects.get(record.id);
             return group === objects[0] || group?.children.length === 1 && group.children[0] === objects[0];
         });
-        const preset = objects.length === 1 ? exhibit?.views?.[viewKey(this.mode)] : null;
+        const preset = this.mode === 'perspective' && objects.length === 1 ? exhibit?.views?.['3D'] : null;
         if (preset) this.applyView(this.focusView(exhibit.id, preset));
         else this.applyView(this.automaticView(objects, this.mode, objects.length === 1 ? exhibit : null), this.mode, { orbit: true });
     }
     focusFloor() {
         const ids = this.data.exhibits.filter(exhibit => exhibit.floorId === this.floor.id).map(exhibit => exhibit.id);
-        const key = viewKey(this.mode);
-        this.applyView(this.floor.views?.[key] || this.fallbackView(ids));
+        const preset = this.mode === 'perspective' ? this.floor.views?.['3D'] : null;
+        this.applyView(preset || this.fallbackView(ids));
     }
     setView(mode, preserve = false) {
         this.cancelTransform();

@@ -92,3 +92,18 @@ test('no-op changes do not create history and refreshed content survives undo an
     assert.equal(session.value.exhibits[0].name, 'Renamed');
     assert.deepEqual(session.value.exhibits[0].links, links);
 });
+
+test('discarding selected exhibits restores joined originals and leaves unrelated drafts intact', () => {
+    const session = new EditSession(snapshot(['Alpha', 'Beta', 'Gamma']));
+    session.change(state => {
+        state.exhibits[0].joinedFrom = ['Beta'];
+        state.exhibits[0].name = 'Merged exhibit';
+        state.exhibits[2].name = 'Keep this change';
+        state.exhibits = [state.exhibits[0], state.exhibits[2], exhibit('New exhibit')];
+    });
+    session.discardExhibits(new Set(['Alpha', 'New exhibit']));
+    assert.deepEqual(session.value.exhibits.map(record => record.name).sort(), ['Alpha', 'Beta', 'Keep this change']);
+    assert.deepEqual(session.changes().map(change => change.id), ['Gamma']);
+    session.undo();
+    assert.equal(session.value.exhibits.find(record => record.id === 'Alpha').name, 'Merged exhibit');
+});

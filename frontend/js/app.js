@@ -23,7 +23,7 @@ import {
 import { readNoteImage } from './images.js';
 import { createNoteEditor } from './editor.js';
 import { installSelects, closeMenus } from './select.js';
-import { cameraMode, viewMode } from './camera.js';
+import { cameraMode } from './camera.js';
 import { CameraControls } from './camera-controls.js';
 import { PanelMotion, inspectorContext } from './panel-motion.js';
 import { editHelp, displayTransformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
@@ -1009,6 +1009,7 @@ function renderInspector({ origin = 'other', focusSelection = false, replaceSele
     const navigation = sameContext ? inspectorNavigation.capture() : null;
     panelMotion.prepare(context, ids, { replace: replaceSelection });
     renderInspectorContent();
+    renderInspectorEditActions();
     if (edit && !wallEditing && !creationOpen && !editConflict?.open) inspectorNavigation.update(editSelection, hardwareSelection, { previous: navigation, focus: focusSelection });
     else inspectorNavigation.reset();
     if (panelMotion.update(context, ids, { origin, replace: replaceSelection })) {
@@ -1678,7 +1679,7 @@ function renderEditBar() {
     el.innerHTML = `<div class="edit-session-heading">${label}
         <div class="edit-history">${iconButton('undo', 'undo', 'undo-2', !edit.undoStack.length || editSave?.saving ? 'disabled' : '', 'undoEditHint')}${iconButton('redo', 'redo', 'redo-2', !edit.redoStack.length || editSave?.saving ? 'disabled' : '', 'redoEditHint')}</div></div>
         ${signing ? `<label class="sr-only" for="edit-signature">${esc(t('signature'))}</label><input id="edit-signature" ${editHelp('editSignatureHint')} autocomplete="off" maxlength="120" placeholder="${esc(t('yourName'))}" value="${esc(editSave.signature)}" aria-describedby="edit-save-error">` : ''}
-        <div class="edit-session-actions" role="group" aria-label="${esc(t('editStructure'))}">${button('cancel', signing ? 'cancelEditSignature' : 'cancelEdit', 'quiet', editHelp(signing ? 'cancelSignatureHint' : 'cancelEditHint'))}<button type="button" class="primary" data-action="${signing ? 'confirmEditSave' : 'saveExit'}" ${editHelp(creation ? 'finishCreation' : editConflict ? 'resolveChanges' : signing ? 'saveEditHint' : 'signEditHint')} ${editSave?.saving || creation || editConflict || !dirty || (signing && !editSave.signature.trim()) ? 'disabled' : ''}>${esc(t(editSave?.saving ? 'saving' : 'save'))}</button></div>
+        <div class="edit-session-actions" role="group" aria-label="${esc(t('editStructure'))}">${button('cancel', signing ? 'cancelEditSignature' : 'cancelEdit', 'quiet', editHelp(signing ? 'cancelSignatureHint' : 'cancelEditHint'))}<button type="button" class="primary" data-action="${signing ? 'confirmEditSave' : 'saveExit'}" ${editHelp(creation ? 'finishCreation' : editConflict ? 'resolveChanges' : signing ? 'saveEditHint' : 'signEditHint')} ${editSave?.saving || creation || editConflict || !dirty || (signing && !editSave.signature.trim()) ? 'disabled' : ''}>${esc(t(editSave?.saving ? 'saving' : 'saveAll'))}</button></div>
         <div class="error" id="edit-save-error" role="alert" ${editSave?.error ? '' : 'hidden'}><span>${esc(editSave?.error ? t(editSave.error === 'conflict' ? 'editConflictHint' : editSave.error) : '')}</span>${editSave?.error === 'conflict' ? button('resolveChanges', 'structureConflict', 'quiet') : ''}</div>`;
     el.insertAdjacentHTML('beforeend', draftWarning('edit'));
     $('#edit-signature')?.addEventListener('input', event => {
@@ -1690,6 +1691,67 @@ function renderEditBar() {
     $('#edit-signature')?.addEventListener('keydown', event => {
         if (event.key === 'Enter') { event.preventDefault(); confirmEditSave(); }
     });
+    renderInspectorEditActions();
+}
+
+function renderInspectorEditActions() {
+    if (!edit || $('#inspector').getAttribute('aria-hidden') === 'true') return;
+    const changes = edit.changes();
+    let footer = $('#inspector-edit-actions');
+    if (!footer) {
+        $('#inspector').insertAdjacentHTML('beforeend', `<div id="inspector-edit-actions" class="inspector-footer inspector-edit-actions" role="group" aria-label="${esc(t('editStructure'))}">
+            ${button('cancel', 'cancelInspectorChanges', 'quiet', editHelp('cancelInspectorHint'))}
+            ${button('save', 'saveExit', 'primary', editHelp('signEditHint'))}</div>`);
+        footer = $('#inspector-edit-actions');
+    }
+    const save = footer.querySelector('[data-action="saveExit"]');
+    const cancel = footer.querySelector('[data-action="cancelInspectorChanges"]');
+    const wall = wallActive() ? wallEditor.wall() : null;
+    const wallEdits = edit.value.wallEdits?.[floorId];
+    const original = wallEdits?.original.find(item => item.id === wall?.id);
+    const selectionDirty = editConflict?.open ? false : wallActive()
+        ? Boolean(wallEditor.draft || wall && wallEdits && JSON.stringify(wall) !== JSON.stringify(original))
+        : creationOpen || changes.some(change => change.kind === 'exhibits' && editSelection.has(change.id));
+    save.hidden = !changes.length && !creation && !wallEditor.draft;
+    save.disabled = Boolean(editSave?.saving || editSave?.signing || creation || editConflict || !changes.length);
+    cancel.hidden = !selectionDirty;
+    cancel.disabled = Boolean(editSave?.saving || editConflict);
+    footer.hidden = save.hidden && cancel.hidden;
+}
+
+function cancelInspectorChanges() {
+    if (!edit || editSave?.saving || editConflict) return;
+    joinGeneration++;
+    map?.cancelTransform();
+    numberDrag?.cancel();
+    if (wallActive()) {
+        const id = wallEditor.selected;
+        wallEditor.cancelGesture();
+        wallEditor.draft = null;
+        wallEditor.selected = wallEditor.drawing = null;
+        const entry = edit.value.wallEdits?.[floorId];
+        if (id && entry) edit.change(state => {
+            const draft = state.wallEdits[floorId];
+            const original = draft.original.find(wall => wall.id === id);
+            draft.walls = draft.walls.flatMap(wall => wall.id !== id ? [wall] : original ? [original] : []);
+        });
+    } else {
+        if (creationOpen) creation = null;
+        creationOpen = false;
+        edit.discardExhibits(editSelection);
+        selected = null;
+        editSelection.clear();
+        hardwareSelection = [];
+        activeInstance = 0;
+    }
+    if (editSave) {
+        if (!edit.changes().length) editSave = null;
+        else {
+            editSave.error = null;
+            editSave.requestId = uid();
+        }
+    }
+    changed();
 }
 
 function editorActions(record) {
@@ -2505,7 +2567,7 @@ function restoreEdit() {
     announce(t('editsRestored'));
 }
 
-async function saveExit() {
+async function saveExit({ origin = 'other' } = {}) {
     if (!edit || editSave?.saving) return;
     if (wallActive()) wallEditor.adoptDraft();
     if (pendingJoinDrafts()) { announce(t('joinHasDrafts')); return; }
@@ -2520,6 +2582,7 @@ async function saveExit() {
     }
     if (!validEditorFields()) return;
     if (!edit.changes().length) { cancelEdit(); return; }
+    if (origin === 'inspector' && !wallActive()) await select(null, 0, false, false, origin);
     editSave = { signing: true, signature: editSave?.signature || rememberedSignature(), saving: false, error: null, requestId: editSave?.requestId || uid() };
     persistEdit();
     renderEditBar();
@@ -2882,6 +2945,7 @@ const actions = {
     restoreDraft: restoreComposer,
     cancelCreation,
     cancelEdit,
+    cancelInspectorChanges,
     cancelEditSignature,
     confirmEditSave,
     restoreEdit,
@@ -3014,15 +3078,16 @@ document.addEventListener('click', async event => {
             if (!edit || editSave?.saving) return;
             const record = exhibit();
             const key = element.dataset.setView || element.dataset.resetView || element.dataset.previewView;
+            if (key !== '3D') return;
             await ensureMap();
             if (!map || !record) throw Error('mapUnavailable');
             if (element.dataset.previewView) {
-                const mode = viewMode(key);
+                const mode = 'perspective';
                 map.applyView(record.views?.[key] || map.fallbackView([record.id], mode), mode);
                 setView('map');
                 return;
             }
-            const preset = element.dataset.setView ? map.captureView(viewMode(key)) : null;
+            const preset = element.dataset.setView ? map.captureView('perspective') : null;
             applyEdit(state => {
                 const target = state.exhibits.find(item => item.id === record.id);
                 target.views ||= {};
@@ -3050,7 +3115,7 @@ document.addEventListener('click', async event => {
         }
         const action = element.dataset.action;
         if (action?.startsWith('view:')) { setView(action.split(':')[1]); return; }
-        if (['newExhibit', 'editExhibit', 'undo', 'redo'].includes(action)) await actions[action]({ origin });
+        if (['newExhibit', 'editExhibit', 'undo', 'redo', 'saveExit'].includes(action)) await actions[action]({ origin });
         else if (actions[action]) await actions[action]();
     } catch (error) {
         announce(errorText(error));

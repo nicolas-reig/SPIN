@@ -46,7 +46,7 @@ installation/
         └── Links/            # Windows .url shortcuts to documentation
 ```
 
-- **Assets.** Add a directory named with a whole floor number such as `-1`, `0`, or `1` beneath `Floors/`. Put its geometry in `model.glb`. Use `.floors.json` for German and English floor names and optional default views. Put reusable, self-contained GLB files directly in `HardwareModels/`. SPIN reads both libraries from disk, and multiple exhibits can reference the same hardware model.
+- **Assets.** Add a directory named with a whole floor number such as `-1`, `0`, or `1` beneath `Floors/`. Put its geometry in `model.glb`. Use `.floors.json` for German and English floor names and optional default 3D views. Put reusable, self-contained GLB files directly in `HardwareModels/`. SPIN reads both libraries from disk, and multiple exhibits can reference the same hardware model.
 - **Exhibits.** Each direct child of `Exhibits/` is an exhibit and takes its name from the folder. SPIN lists an exhibit even when it has no metadata or map placement. To appear on the map, an exhibit needs an existing floor assignment and at least one recognized hardware model. A prefix before the first hyphen adds an optional list group. For example, `Atrium-Display` appears under **Atrium** with its full name.
 
 The [content format reference](backend/content-format.md) covers JSON fields and defaults, GLB export requirements, filename rules, and examples for Markdown, photos, and shortcuts.
@@ -76,7 +76,7 @@ Shift-click list entries or map models to select several exhibits. You can also 
 
 1. Open **Edit mode** from the exhibit list's options menu. Use the list to create, rename, duplicate, or delete an exhibit. Duplicating copies its hardware placement and saved views. Posts, photos, and links stay with the original.
 2. Assign a floor and add hardware from the shared library. Use the inspector to replace, duplicate, or remove a component. Use numeric fields or the map tools to move, rotate, and scale components or whole exhibits. The toolbar offers local or global axes, axis constraints, and snapping. **G**, **R**, and **S** start transform previews, **Enter** confirms, and **Esc** cancels. Shift-click to select several exhibits or components for joint placement edits.
-3. Under **Default views**, preview, capture, or reset an exhibit's 2D and 3D camera views. To combine exhibits, Shift-click their list entries, choose **Join**, and select the exhibit to keep. The join preserves hardware placement and consolidates contents on Save.
+3. Under **Default views**, preview, capture, or reset an exhibit's 3D camera view. The 2D map frames the selection automatically with north up. To combine exhibits, Shift-click their list entries, choose **Join**, and select the exhibit to keep. The join preserves hardware placement and consolidates contents on Save.
 4. Use **Undo** or **Redo** while editing, **Cancel** to discard the structural draft, or **Save** and confirm your name to write the changes. Renaming changes the folder name, so bookmarks that select it need the new name. Deleting an exhibit removes its folder and contents when saved.
 
 Post, link, and structural drafts stay in the current browser tab's session and can recover after a reload if browser storage is available. SPIN remembers the last successfully used signature for up to ten days.
@@ -90,7 +90,7 @@ Use the wall inspector to adjust thickness and height. Choose the closed-door to
 ## How it works
 
 - **Storage and API.** [`frontend/api.php`](frontend/api.php) reads the local configuration and uses [`backend/Store.php`](backend/Store.php) to assemble a JSON snapshot from the files. The API also serves recognized GLBs and photos and handles writes. The files are the source of truth. There is no database. Structural edits update metadata and exhibit folders, while posts and links keep their own file formats.
-- **Browser and map.** [`frontend/js/app.js`](frontend/js/app.js) coordinates the list, map, inspector, and edit session. Three.js uses the same GLB geometry for the orthographic 2D map and perspective 3D view. The 2D map normally uses outlines and thickness shading. Hardware instances share library geometry and have their own local transforms within the exhibit's placement. Camera framing uses saved presets when available and fits the geometry otherwise.
+- **Browser and map.** [`frontend/js/app.js`](frontend/js/app.js) coordinates the list, map, inspector, and edit session. Three.js uses the same GLB geometry for the orthographic 2D map and perspective 3D view. The 2D map normally uses outlines and thickness shading. Hardware instances share library geometry and have their own local transforms within the exhibit's placement. Camera framing fits the geometry in 2D and uses saved presets when available in 3D.
 - **Refresh and saves.** A visible, idle tab checks for file changes about every 15 seconds. Reload after replacing a GLB to load the new geometry. PHP validates each save, serializes app writes for the installation, and checks revisions for conflicting changes. If a structural draft conflicts with a newer edit, the app lets you reconcile the changes before saving.
 
 ## Disclaimer

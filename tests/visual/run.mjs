@@ -214,9 +214,10 @@ async function uiStates() {
   await p.locator('.transform-options > summary').click();await frame(p,'edit-transform-options');
   await p.locator('#axis + .select-button').click();await frame(p,'edit-axis-list');await closeMenu(p);await closeMenu(p);
   await p.locator('.view-presets > summary').click();await frame(p,'edit-view-presets');
-  await p.locator('[data-set-view="2D"]').click();await frame(p,'edit-view-captured');
-  assert.equal(await p.locator('[data-reset-view="2D"]').isEnabled(),true);
-  await p.locator('[data-action=saveExit]').click();await frame(p,'edit-signature');
+  assert.equal(await p.locator('[data-set-view="2D"]').count(),0);
+  await p.locator('[data-set-view="3D"]').click();await frame(p,'edit-view-captured');
+  assert.equal(await p.locator('[data-reset-view="3D"]').isEnabled(),true);
+  await p.locator('#editbar [data-action=saveExit]').click();await frame(p,'edit-signature');
   assert.equal(await p.locator('[data-action=confirmEditSave]').isDisabled(),true);
   await p.locator('[data-action=cancelEditSignature]').click();
   await p.locator('[data-action=renameExhibit]').click();await frame(p,'edit-rename-dialog');

@@ -50,7 +50,7 @@ Each direct child folder of `Assets/Floors/` represents a floor. Its name must b
 
 Put the floor's 3D building model at **`Floors/<number>/model.glb`**. That filename is fixed. An integer folder is discovered even without a model; add `model.glb` to give it building geometry. Adding an entry to `.floors.json` alone does not create a floor.
 
-The 2D view shows the floor model from above, with outlines and shading based on estimated material thickness and surface height. To compare styles, add `map2d=height` to the app URL for outlines and surface height, or `map2d=shaded` for the original lighting. Use `map2d=thickness` to return to the thickness view. These styles use the same model and saved views.
+The 2D view shows the floor model from above, with outlines and shading based on estimated material thickness and surface height. To compare styles, add `map2d=height` to the app URL for outlines and surface height, or `map2d=shaded` for the original lighting. Use `map2d=thickness` to return to the thickness view. These styles use the same model and north-up framing.
 
 Floor placement is baked into the exported model. There is no supported floor `transform` field in `.floors.json`. The floor model and hardware library are maintained through files, rather than edited or uploaded in the app.
 
@@ -84,12 +84,12 @@ Each floor entry accepts these fields:
 | --- | --- | --- |
 | `de` | German display name. | The floor number. |
 | `en` | English display name. | The floor number. |
-| `views` | Optional `2D` and `3D` camera presets; see [saved views](#saved-views-2d-and-3d). | Automatic framing. |
+| `views` | Optional `3D` camera preset; see [saved views](#saved-3d-views). | Automatic framing. |
 | `lastEditedBy` | A name retained for compatibility with older floor metadata. Current app saves do not edit floors or update this field. | Empty. |
 
 The reader also accepts a single string as an entry, such as `"0": "EG"`, and uses it for both languages. Use the object form above when maintaining bilingual names or saved views.
 
-A floor entry with both default views looks like this:
+A floor entry with a default 3D view looks like this:
 
 ```json
 {
@@ -97,11 +97,6 @@ A floor entry with both default views looks like this:
         "de": "EG",
         "en": "Ground floor",
         "views": {
-            "2D": {
-                "position": [0, 40, 0.00001],
-                "target": [0, 0, 0],
-                "span": 18
-            },
             "3D": {
                 "position": [24, 22, 32],
                 "target": [0, 0, 0],
@@ -202,11 +197,6 @@ The full supported structure is:
         }
     ],
     "views": {
-        "2D": {
-            "position": [4, 20, -5.99999],
-            "target": [4, 0, -6],
-            "span": 5
-        },
         "3D": {
             "position": [12, 8, 6],
             "target": [4, 1, -6],
@@ -225,7 +215,7 @@ The full supported structure is:
 | `status` | `ok`, `problem` or `retired`; see the table below. | Ok. Unrecognized values also fall back to Ok. |
 | `transform` | Shared placement applied to the whole exhibit. | Identity: no movement or rotation, scale 1. |
 | `models` | Hardware instances, each with a `model` path, optional `transform`, and optional `name` (up to 160 UTF-8 bytes). An omitted or empty name uses the library label. The name applies only to that instance. | No hardware. |
-| `views` | Optional `2D` and `3D` camera presets. | Automatic framing of the exhibit's hardware. |
+| `views` | Optional `3D` camera preset. | Automatic framing of the exhibit's hardware. |
 | `automaticFocus` | App-generated 3D focus direction and its placement fingerprint. | The browser calculates the direction the first time it needs it. |
 | `lastEditedBy` | The name from the last signed structural Save in edit mode. It is a single attribution, not a history. Status changes do not update it. | Empty. |
 | `createdAt` | Creation time in ISO 8601 format, recorded by the server when the app creates an exhibit. | Unknown age. Deleting the exhibit requires confirmation. |
@@ -262,19 +252,19 @@ Select an exhibit in the list or select specific hardware in the map or inspecto
 
 Placement edits stop at the world XZ plane (`Y = 0`). The editor uses the lowest point of the selected geometry and lifts the selection together when needed.
 
-#### Saved views: 2D and 3D
+#### Saved 3D views
 
-Floors and exhibits use the same `views` format, with the keys **`2D`** and **`3D`**. Either preset can be supplied independently. Omit a preset, or use `"views": {}`, to leave it automatic. Each preset contains only `position`, `target` and `span`; the key already identifies the camera type, so no `mode` field is needed.
+Floors and exhibits use the same `views` format. Supply a **`3D`** preset or leave it automatic by omitting the preset or using `"views": {}`. The 2D map always recenters automatically with north up. Each preset contains only `position`, `target` and `span`; the key already identifies the camera type, so no `mode` field is needed.
 
-Older files using `top` and `three` are still read as `2D` and `3D`. If both naming styles are present, the new key takes precedence. The old `mode` field is ignored. New app saves write only the new keys and omit `mode`; floor metadata is never rewritten automatically.
+Older files using `three` are read as `3D`, with the current key taking precedence. Existing `2D` or `top` values remain in the data for compatibility. The map uses automatic 2D framing.
 
 | Preset field | Meaning |
 | --- | --- |
 | `position` | Camera location in world coordinates, as `[x, y, z]` in metres. |
 | `target` | World point the camera looks at and orbits around. |
-| `span` | Positive framing value. In 2D it is half the visible vertical extent in metres: `span: 5` shows 10 metres vertically before further zooming. 3D requires this field too, but its apparent size depends on camera distance and perspective. |
+| `span` | Positive framing value. Apparent size depends on camera distance and perspective. |
 
-`position` and `target` must be different, and each must contain three finite numbers with absolute values at most `100000`. `span` must be greater than zero and at most `100000`. For a 2D preset, put the camera above its target. The small Z offset in the examples keeps the viewing direction just clear of the vertical pole. Camera positions and targets are world coordinates; they are **not** transformed with an exhibit when its hardware moves.
+`position` and `target` must be different, and each must contain three finite numbers with absolute values at most `100000`. `span` must be greater than zero and at most `100000`. Camera positions and targets are world coordinates; they are **not** transformed with an exhibit when its hardware moves.
 
 The map camera stays at or above world `Y = 0`, including when opening a saved view.
 

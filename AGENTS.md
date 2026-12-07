@@ -4,10 +4,11 @@
 
 ## Branches, commits, and pull requests
 
-1. Check `git status` and preserve existing work. Use Git locally and `gh` for GitHub. Run `git fetch origin main` and start a new short-lived branch from `origin/main` for each task. Keep follow-up fixes for the same review on that branch. If a task depends on an unmerged change, identify that dependency in the pull request.
+1. Check `git status` and preserve existing work. Use Git locally and `gh` for GitHub. Do each pull request task in a temporary linked Git worktree so the primary checkout stays available. Run `git fetch origin main` and start a short-lived branch from `origin/main` in the worktree. For review follow-ups, check out the existing pull request branch in a temporary worktree. If a task depends on an unmerged change, use the appropriate parent branch and identify the dependency in the pull request.
 2. Commit by coherent, reviewable change. Use one commit for a small task and split larger tasks at boundaries that reviewers can understand and verify independently. Keep an implementation, its affected tests, and closely related documentation together. Fold incidental fixes into their logical change when safe. Use short, specific commit subjects.
 3. Push the branch and open a pull request targeting `main`. Summarize what changed, give a short verification path, and report which checks ran. Keep `CI / required` green before merge. The repository owner decides when to merge.
-4. Keep automatic source-branch deletion enabled on GitHub. After merge, verify that GitHub removed the source branch and prune its stale remote-tracking ref. Remove a local task branch only after verifying its work was merged. Preserve unmerged branches unless the user explicitly asks to discard them.
+4. When the work is finished, verify the commits are pushed and the pull request is open or updated. Confirm that the temporary checkout has no unsaved work, then remove it with `git worktree remove`. Keep the branch available for review.
+5. Keep automatic source-branch deletion enabled on GitHub. After merge, verify that GitHub removed the source branch and prune its stale remote-tracking ref. Remove a local task branch only after verifying its work was merged. Preserve unmerged branches unless the user explicitly asks to discard them.
 
 ## Runtime and data contracts
 

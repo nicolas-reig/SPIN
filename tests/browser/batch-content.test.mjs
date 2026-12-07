@@ -144,7 +144,7 @@ test('documentation groups by scheme and keeps search and inline edits usable', 
         await heading('https').click();
         const warranty = group('https').locator('.link-card').filter({ hasText: 'Warranty' });
         await warranty.locator('.note-options summary').click();
-        await warranty.getByRole('button', { name: 'Edit' }).click();
+        await page.getByRole('button', { name: 'Edit', exact: true }).click();
         const form = group('https').locator('#link-form');
         await form.getByRole('textbox', { name: 'URL' }).fill('file:///C:/warranty.pdf');
         await form.getByRole('button', { name: 'Save' }).click();

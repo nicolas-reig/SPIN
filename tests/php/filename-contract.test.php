@@ -19,15 +19,15 @@ try {
     $assets = $root . '/Library';
     $exhibits = $root . '/Contents';
     mkdir($assets . '/HardwareModels', 0775, true);
-    mkdir($exhibits . '/Prüfstück Ω 🧪/Notizen', 0775, true);
+    mkdir($exhibits . '/Prüfstück Ω 🧪/Posts', 0775, true);
     mkdir($exhibits . '/Prüfstück Ω 🧪/Links', 0775, true);
     mkdir($exhibits . '/ Leading exhibit');
     mkdir($exhibits . '/Trailing exhibit ');
     testWrite($assets . '/HardwareModels/Library Ω.glb', 'synthetic model bytes');
     testWrite($assets . '/HardwareModels/ Hidden.glb', 'synthetic model bytes');
     testWrite($assets . '/HardwareModels/Trailing.glb ', 'synthetic model bytes');
-    testWrite($exhibits . '/Prüfstück Ω 🧪/Notizen/Tester 01_01_2026 10.00.md', 'Synthetic Unicode body: Grüße مرحبا नमस्ते 🧪');
-    testWrite($exhibits . '/Prüfstück Ω 🧪/Notizen/ Hidden 01_01_2026 10.01.md', 'must not be discovered');
+    testWrite($exhibits . '/Prüfstück Ω 🧪/Posts/Tester 01_01_2026 10.00.md', 'Synthetic Unicode body: Grüße مرحبا नमस्ते 🧪');
+    testWrite($exhibits . '/Prüfstück Ω 🧪/Posts/ Hidden 01_01_2026 10.01.md', 'must not be discovered');
     testWrite($exhibits . '/Prüfstück Ω 🧪/Links/Manual Ω.url', "[InternetShortcut]\r\nURL=https://example.org/manual\r\n");
     testWrite($exhibits . '/Prüfstück Ω 🧪/Links/ Hidden.url', "[InternetShortcut]\r\nURL=https://example.org/ignored\r\n");
 

@@ -2418,7 +2418,7 @@ function moveRenamedDrafts(session, saved) {
         const after = saved.exhibits.find(record => record.id === target);
         if (!after) continue;
         for (const note of before?.notes || []) {
-            const renamed = after.notes.find(item => item.file === note.file);
+            const renamed = after.notes.find(item => item.file === note.file && item.directory === note.directory);
             if (note.file && renamed) noteIds.set(note.id, renamed.id);
         }
         const draft = drafts[source];

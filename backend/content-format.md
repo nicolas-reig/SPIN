@@ -22,14 +22,14 @@ digitaltwin/
 └── Exponate/
     ├── Atrium Wall/
     │   ├── .exhibit.json
-    │   ├── Notizen/
+    │   ├── Posts/
     │   │   └── Lea 05_10_2026 09.30.md
     │   ├── Fotos/
     │   │   └── Lea 05_10_2026 09.30.jpg
     │   └── Links/
     │       └── Wartungsanleitung.url
     └── Spare Displays/
-        └── Notizen/
+        └── Posts/
             └── Alex 06_10_2026 14.10.md
 ```
 
@@ -147,7 +147,7 @@ An exhibit can contain:
 | Item | Contents |
 | --- | --- |
 | `.exhibit.json` | Optional placement and status metadata. |
-| `Notizen/` | Markdown posts. The folder keeps this name even though the interface calls them **Posts**. |
+| `Posts/` | Markdown posts. |
 | `Fotos/` | Photos referenced from the Markdown posts. |
 | `Links/` | Windows `.url` documentation shortcuts. |
 
@@ -286,7 +286,9 @@ The app calculates identifiers, revision hashes and content tags while reading f
 
 ### Posts, photos and documentation links
 
-#### Markdown posts: `Notizen/`
+#### Markdown posts: `Posts/`
+
+New posts are written to `Posts/` inside each exhibit. SPIN still reads and edits existing posts in `Notizen/`, including when both folders exist. To consolidate an older exhibit, finish any open post edits before moving files. If `Posts/` is absent, rename `Notizen/` to `Posts/`. If both folders exist, move the files without overwriting any names. Keep the usual dated filename format when resolving collisions. References to photos in `../Fotos/` work from either folder.
 
 Save each post as a UTF-8 Markdown file named:
 

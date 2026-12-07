@@ -9,7 +9,7 @@ try {
     $assets = $root . '/Assets';
     $exhibits = $root . '/Exhibits';
     mkdir($assets, 0775, true);
-    mkdir($exhibits . '/Synthetic/Notizen', 0775, true);
+    mkdir($exhibits . '/Synthetic/Posts', 0775, true);
     $names = [
         'plain' => 'Tester 01_01_2026 10.00.md',
         'edited' => 'Tester 01_01_2026 10.01.md',
@@ -22,15 +22,15 @@ try {
     ];
     $initialTime = 1700000000;
     foreach ($names as $kind => $name) {
-        testWrite($exhibits . '/Synthetic/Notizen/' . $name, $bodies[$kind]);
-        touch($exhibits . '/Synthetic/Notizen/' . $name, $initialTime);
+        testWrite($exhibits . '/Synthetic/Posts/' . $name, $bodies[$kind]);
+        touch($exhibits . '/Synthetic/Posts/' . $name, $initialTime);
     }
     clearstatcache();
     $store = new Store($assets, $exhibits);
     $initial = $store->snapshot();
     $initialRecord = testExhibit($initial, 'Synthetic');
     foreach (['edited', 'deleted'] as $index => $kind) {
-        $path = $exhibits . '/Synthetic/Notizen/' . $names[$kind];
+        $path = $exhibits . '/Synthetic/Posts/' . $names[$kind];
         $mtime = $initialTime + ($index + 1) * 60;
         testCheck(touch($path, $mtime), 'Could not update synthetic attribution date');
         clearstatcache(true, $path);
@@ -47,12 +47,12 @@ try {
         clearstatcache(true, $path);
         testCheck($store->snapshot()['revision'] === $initial['revision'], 'Restoring attribution must restore its derived revision');
     }
-    $plain = $exhibits . '/Synthetic/Notizen/' . $names['plain'];
+    $plain = $exhibits . '/Synthetic/Posts/' . $names['plain'];
     touch($plain, $initialTime + 600);
     clearstatcache(true, $plain);
     testCheck($store->snapshot()['revision'] === $initial['revision'], 'Touching a post without displayed edit/deletion attribution must not change its content');
 
-    $edited = $exhibits . '/Synthetic/Notizen/' . $names['edited'];
+    $edited = $exhibits . '/Synthetic/Posts/' . $names['edited'];
     touch($edited, 0);
     clearstatcache(true, $edited);
     $epoch = testExhibit($store->snapshot(), 'Synthetic');

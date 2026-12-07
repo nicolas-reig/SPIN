@@ -228,7 +228,36 @@ for (const [name, viewport] of [
             assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
             assert.equal(await detail.isDisabled(), true);
             if (mobile) assert.equal(await map.getAttribute('aria-current'), 'page');
-            assert.equal(await page.locator('#editbar [data-action="saveExit"]').isEnabled(), true);
+            const saveAll = page.locator('#editbar [data-action="saveExit"]');
+            assert.equal(await saveAll.isEnabled(), true);
+
+            if (mobile) await list.tap();
+            await walls.first().click();
+            const save = inspector.locator('[data-action="saveExit"]');
+            const signature = page.locator('#edit-signature');
+            const confirm = page.locator('#editbar [data-action="confirmEditSave"]');
+            const cancelSigning = page.locator('[data-action="cancelEditSignature"]');
+            await save.click();
+            assert.equal(await walls.first().getAttribute('aria-pressed'), 'false');
+            assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+            assert.equal(await detail.isDisabled(), true);
+            if (mobile) assert.equal(await map.getAttribute('aria-current'), 'page');
+            assert.equal(await signature.evaluate(input => input === document.activeElement), true);
+            await signature.fill('Wall editor test');
+            assert.equal(await confirm.isEnabled(), true);
+            await cancelSigning.click();
+            assert.equal(await saveAll.isEnabled(), true);
+
+            if (mobile) await list.tap();
+            await page.locator('[data-action="newWall"]').click();
+            await wallName.fill('Unfinished partition');
+            await wallName.press('Tab');
+            await save.click();
+            assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+            assert.equal(await signature.evaluate(input => input === document.activeElement), true);
+            await cancelSigning.click();
+            if (mobile) await detail.tap();
+            assert.equal(await heading.textContent(), 'Unfinished partition');
             assert.deepEqual(audit.errors, []);
             assert.deepEqual(audit.blockedWrites, []);
         } finally {

@@ -196,7 +196,8 @@ function hasInspector() {
     if (edit && (creationOpen || editConflict?.open)) return true;
     if (!wallActive()) return Boolean(exhibit());
     const currentFloor = floor();
-    return Boolean(currentFloor && !currentFloor.wallsInvalid && wallEditor.wall());
+    const hiddenDraft = wallEditor.draft && wallEditor.draft.id === editSave?.hiddenWallDraft;
+    return Boolean(currentFloor && !currentFloor.wallsInvalid && wallEditor.wall() && !hiddenDraft);
 }
 
 function switchWallEditor(active) {
@@ -2595,8 +2596,17 @@ async function saveExit({ origin = 'other' } = {}) {
     }
     if (!validEditorFields()) return;
     if (!edit.changes().length) { cancelEdit(); return; }
-    if (origin === 'inspector' && !wallActive()) await select(null, 0, false, false, origin);
-    editSave = { signing: true, signature: editSave?.signature || rememberedSignature(), saving: false, error: null, requestId: editSave?.requestId || uid() };
+    let hiddenWallDraft;
+    if (origin === 'inspector') {
+        if (!wallActive()) await select(null, 0, false, false, origin);
+        else if (wallEditor.draft) {
+            // Keep an unfinished path available if the user cancels signing.
+            hiddenWallDraft = wallEditor.draft.id;
+            wallEditor.cancelGesture();
+        } else wallEditor.select(null);
+    }
+    editSave = { signing: true, signature: editSave?.signature || rememberedSignature(), saving: false, error: null, requestId: editSave?.requestId || uid(), hiddenWallDraft };
+    if (hiddenWallDraft) renderInspector({ origin });
     persistEdit();
     renderEditBar();
     $('#edit-signature').focus();
@@ -2723,6 +2733,7 @@ function cancelEditSignature() {
     persistEdit();
     $('#sidebar').inert = false;
     $('#inspector').inert = false;
+    if (save.hiddenWallDraft) renderInspector();
     renderEditBar();
     syncEditTools();
     if (save.saving) reconcileCancelledSave(edit, save.requestId);

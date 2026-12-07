@@ -1,4 +1,4 @@
-import { identity, structural, EditSession, VIEW_KEYS } from './domain.js';
+import { identity, structural, EditSession } from './domain.js';
 import { escape as esc } from './markdown.js';
 import { t } from './locale.js';
 import { icon } from './icons.js';
@@ -28,20 +28,16 @@ export function vectorFields(transform, attributes = '', scope = 'group', { grou
 }
 
 export function viewPresets(record) {
+    const key = '3D';
+    const saved = Boolean(record.views?.[key]);
+    const label = t('view3D');
     return `<details class="view-presets"><summary ${editHelp('defaultViewsHint')}>${esc(t('defaultViews'))}</summary>
-        ${VIEW_KEYS.map(key => {
-            const saved = Boolean(record.views?.[key]);
-            const previewHelp = key === '2D'
-                ? saved ? 'previewTopHint' : 'automaticTopHint'
-                : saved ? 'previewThreeHint' : 'automaticThreeHint';
-            return `<div class="preset-row">
-            <span class="preset-type" ${editHelp(key === '2D' ? 'topViewHint' : 'threeViewHint')}>${esc(t(key === '2D' ? 'view2D' : 'view3D'))}</span>
-            <button type="button" class="icon-button" data-preview-view="${key}" aria-label="${esc(t('showView') + ' · ' + t(key === '2D' ? 'view2D' : 'view3D'))}" ${editHelp(previewHelp)}>${icon('eye')}</button>
-            <button type="button" class="icon-button" data-set-view="${key}" aria-label="${esc(t('useCurrentView') + ' · ' + t(key === '2D' ? 'view2D' : 'view3D'))}" ${editHelp(key === '2D' ? 'captureTopHint' : 'captureThreeHint')}>${icon('camera')}</button>
-            <button type="button" class="icon-button" data-reset-view="${key}" aria-label="${esc(t('automatic') + ' · ' + t(key === '2D' ? 'view2D' : 'view3D'))}" ${editHelp(saved ? 'resetViewHint' : 'alreadyAutomaticHint')} ${saved ? '' : 'disabled'}>${icon('rotate-ccw')}</button>
-        </div>`;
-        }).join('')}
-    </details>`;
+        <div class="preset-row">
+            <span class="preset-type" ${editHelp('threeViewHint')}>${esc(label)}</span>
+            <button type="button" class="icon-button" data-preview-view="${key}" aria-label="${esc(t('showView') + ' · ' + label)}" ${editHelp(saved ? 'previewThreeHint' : 'automaticThreeHint')}>${icon('eye')}</button>
+            <button type="button" class="icon-button" data-set-view="${key}" aria-label="${esc(t('useCurrentView') + ' · ' + label)}" ${editHelp('captureThreeHint')}>${icon('camera')}</button>
+            <button type="button" class="icon-button" data-reset-view="${key}" aria-label="${esc(t('automatic') + ' · ' + label)}" ${editHelp(saved ? 'resetViewHint' : 'alreadyAutomaticHint')} ${saved ? '' : 'disabled'}>${icon('rotate-ccw')}</button>
+        </div></details>`;
 }
 
 export function exhibitName(value) {

@@ -23,7 +23,7 @@ import {
 import { readNoteImage } from './images.js';
 import { createNoteEditor } from './editor.js';
 import { installSelects, closeMenus } from './select.js';
-import { cameraMode, viewMode } from './camera.js';
+import { cameraMode } from './camera.js';
 import { CameraControls } from './camera-controls.js';
 import { PanelMotion, inspectorContext } from './panel-motion.js';
 import { editHelp, displayTransformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
@@ -2954,15 +2954,16 @@ document.addEventListener('click', async event => {
             if (!edit || editSave?.saving) return;
             const record = exhibit();
             const key = element.dataset.setView || element.dataset.resetView || element.dataset.previewView;
+            if (key !== '3D') return;
             await ensureMap();
             if (!map || !record) throw Error('mapUnavailable');
             if (element.dataset.previewView) {
-                const mode = viewMode(key);
+                const mode = 'perspective';
                 map.applyView(record.views?.[key] || map.fallbackView([record.id], mode), mode);
                 setView('map');
                 return;
             }
-            const preset = element.dataset.setView ? map.captureView(viewMode(key)) : null;
+            const preset = element.dataset.setView ? map.captureView('perspective') : null;
             applyEdit(state => {
                 const target = state.exhibits.find(item => item.id === record.id);
                 target.views ||= {};

@@ -66,13 +66,13 @@ test('framing respects nested transforms, displaced geometry, multiple objects a
     }
 });
 
-test('bird view fits the rotated footprint rather than model height and uses viewport aspect', () => {
+test('bird view fits the north-up footprint using the viewport aspect', () => {
     const mesh = box([20, 1000, 2]); mesh.rotation.y = Math.PI / 4;
     const geometry = focusGeometry([mesh]);
     const view = birdFocusView(geometry, { aspect: 2 });
     const northSpan = Math.max(geometry.box.getSize(new THREE.Vector3()).x / (4 * .78), geometry.box.getSize(new THREE.Vector3()).z / (2 * .78));
-    assert.ok(view.span < northSpan * .8, 'heading search provides a materially tighter footprint fit');
-    assert.ok(view.span < 10, 'height does not force the bird view to zoom far out');
+    near(view.span, northSpan + .001);
+    assert.ok(view.span < 11, 'height does not force the bird view to zoom far out');
     assert.ok(view.position[1] > geometry.box.max.y, 'camera clears the tallest selected point');
     contained(geometry, view, 2, true);
     const direction = new THREE.Vector3(...view.position).sub(new THREE.Vector3(...view.target));
@@ -81,12 +81,12 @@ test('bird view fits the rotated footprint rather than model height and uses vie
     near(new THREE.Vector3(...repeated.position).distanceTo(new THREE.Vector3(...view.position)), 0);
 });
 
-test('bird view preserves the current heading when reframing would offer little improvement', () => {
+test('bird view frames north-up even from a rotated camera', () => {
     const mesh = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 8, 64), material);
     const geometry = focusGeometry([mesh]), direction = new THREE.Vector3(.0000006, 1, -.0000008);
     const view = birdFocusView(geometry, { direction });
     const chosen = new THREE.Vector3(...view.position).sub(new THREE.Vector3(...view.target));
-    near(Math.atan2(chosen.x, chosen.z), Math.atan2(direction.x, direction.z));
+    near(Math.atan2(chosen.x, chosen.z), 0);
     contained(geometry, view, 1, true);
 });
 

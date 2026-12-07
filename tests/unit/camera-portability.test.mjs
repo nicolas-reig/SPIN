@@ -281,11 +281,16 @@ test('Focus uses the selected components or exhibits together and preserves auth
         view.selection.add('on-another-floor');
         assert.deepEqual(view.focusObjects(), [parent, otherParent], 'browse-mode focus includes the selected exhibits on this floor');
         view.selection = new Set(['box']); view.selected = 'box'; view.focus();
-        vectorNear(view.camera.position.toArray(), preset.position, 1e-8, 'authored preset takes priority');
+        if (mode === 'perspective') vectorNear(view.camera.position.toArray(), preset.position, 1e-8, 'authored 3D preset takes priority');
+        else {
+            near(view.navigationState().heading, 0, 1e-8, '2D recenters north-up');
+            assert.notDeepEqual(view.controls.target.toArray(), preset.target);
+        }
         parent.remove(unselected);
         view.editing = true; view.selection = new Set(['box']); view.hardwareSelection = [{ exhibitId: 'box', instanceIndex: 0 }];
         view.focus();
-        vectorNear(view.camera.position.toArray(), preset.position, 1e-8, 'a sole component retains the exhibit saved view');
+        if (mode === 'perspective') vectorNear(view.camera.position.toArray(), preset.position, 1e-8, 'a sole component retains the exhibit saved view');
+        else assert.ok(view.controls.target.distanceTo(first.position) < 1, '2D fits the selected component');
         view.destroy();
     }
 });

@@ -5,7 +5,6 @@ import { orbitOffset } from './camera.js';
 const radians = Math.PI / 180;
 const up = new Vector3(0, 1, 0);
 const halfFov = Math.tan(19 * radians);
-const angleDelta = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // Keep the search independent of mesh tessellation and bounded for large assets.
 // Small meshes use every posed vertex; large ones use conservative mesh bounds.
@@ -163,57 +162,14 @@ export function nextBestView(geometry, { aspect = 1, direction = new Vector3(.65
     return best.view;
 }
 
-function footprintHull(points) {
-    const sorted = points.map(point => ({ x: point.x, y: point.z })).sort((a, b) => a.x - b.x || a.y - b.y);
-    const unique = sorted.filter((point, index) => !index || point.x !== sorted[index - 1].x || point.y !== sorted[index - 1].y);
-    if (unique.length < 3) return unique;
-    const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    const half = list => {
-        const hull = [];
-        for (const point of list) {
-            while (hull.length > 1 && cross(hull.at(-2), hull.at(-1), point) <= 0) hull.pop();
-            hull.push(point);
-        }
-        return hull.slice(0, -1);
-    };
-    return [...half(unique), ...half(unique.slice().reverse())];
-}
-
-export function birdFocusView(geometry, { aspect = 1, direction = new Vector3(0, 1, 1e-6), padding: { horizontal = .78, vertical = .78 } = {} } = {}) {
+export function birdFocusView(geometry, { aspect = 1, padding: { horizontal = .78, vertical = .78 } = {} } = {}) {
     if (!geometry.points.length) return null;
-    const hull = footprintHull(geometry.points), center = geometry.box.getCenter(new Vector3());
-    const current = -Math.atan2(direction.x, direction.z);
+    const target = geometry.box.getCenter(new Vector3());
     const size = geometry.box.getSize(new Vector3());
-    const footprint = Math.hypot(size.x, size.z);
-    const minimum = (footprint || size.y * .08 || 1) * .05;
-    const fit = heading => {
-        const theta = -heading, right = new Vector3(Math.cos(theta), 0, -Math.sin(theta));
-        const north = new Vector3(-Math.sin(theta), 0, -Math.cos(theta));
-        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-        for (const point of hull) {
-            const offset = new Vector3(point.x - center.x, 0, point.y - center.z);
-            const x = offset.dot(right), y = offset.dot(north);
-            minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-        }
-        const span = Math.max((maxX - minX) / (2 * aspect * horizontal), (maxY - minY) / (2 * vertical), minimum);
-        const motion = Math.abs(angleDelta(heading, current));
-        return { heading, span, right, north, x: (minX + maxX) / 2, y: (minY + maxY) / 2, cost: span * (1 + .04 * Math.pow(motion / (Math.PI / 2), 2)) };
-    };
-    let best = fit(current);
-    for (let degrees = -90; degrees <= 90; degrees += 5) {
-        const candidate = fit(current + degrees * radians);
-        if (candidate.cost < best.cost) best = candidate;
-    }
-    const coarse = best.heading;
-    for (let degrees = -5; degrees <= 5; degrees += .5) {
-        const candidate = fit(coarse + degrees * radians);
-        if (candidate.cost < best.cost) best = candidate;
-    }
-    const unchanged = fit(current);
-    if (unchanged.span <= best.span * 1.08) best = unchanged;
-    const target = center.addScaledVector(best.right, best.x).addScaledVector(best.north, best.y);
-    // Height affects camera clearance, not the orthographic footprint zoom.
-    const span = best.span + size.y * 1e-6;
+    const minimum = (Math.hypot(size.x, size.z) || size.y * .08 || 1) * .05;
+    // North is -Z. Model height sets camera clearance and barely affects zoom.
+    const span = Math.max(size.x / (2 * aspect * horizontal), size.z / (2 * vertical), minimum) + size.y * 1e-6;
     const distance = Math.max(size.y / 2 + span * 2, span * 3);
-    return { target: target.toArray(), position: target.clone().add(new Vector3(...orbitOffset(distance, best.heading / radians, 90))).toArray(), span };
+    const position = target.clone().add(new Vector3(...orbitOffset(distance, 0, 90)));
+    return { target: target.toArray(), position: position.toArray(), span };
 }

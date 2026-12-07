@@ -1203,7 +1203,7 @@ function renderLinkedExhibits(source, draft, collapsed, composer) {
     return `<section class="linked-exhibits">
         <div class="linked-exhibits-heading">
             <button type="button" class="linked-exhibits-toggle" aria-expanded="${open}" aria-controls="linked-exhibits-cards">
-                ${icon('chevron-right', 'disclosure-icon')}<span class="link-group-label">${esc(t('linkedExhibits'))}</span></button>
+                ${links.length ? icon('chevron-right', 'disclosure-icon') : ''}<span class="link-group-label">${esc(t('linkedExhibits'))}</span></button>
             ${iconButton('addLinkedExhibit', 'addLinkedExhibit', 'plus', '')}
             <span class="link-group-count">${links.length}</span>
         </div>

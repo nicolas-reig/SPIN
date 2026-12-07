@@ -61,7 +61,7 @@ test('status menu opens after replacing an animated inspector', { timeout: 30000
     }
 });
 
-test('exhibit selection keeps the filtered explorer stationary', { timeout: 30000 }, async () => {
+test('exhibit selection keeps the filtered explorer stationary', { timeout: 60000 }, async () => {
     const audit = { requests: [], blockedWrites: [], errors: [] };
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     try {

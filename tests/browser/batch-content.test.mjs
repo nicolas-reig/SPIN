@@ -134,6 +134,32 @@ test('documentation groups by scheme and keeps search and inline edits usable', 
         assert.deepEqual(await titles('https'), ['Training', 'Visual documentation', 'Warranty']);
         assert.deepEqual(await titles('ms-excel'), ['Spreadsheet']);
 
+        for (const width of [1440, 820, 390]) {
+            await page.setViewportSize({ width, height: 1000 });
+            if (width <= 860 && await page.locator('body').getAttribute('data-view') !== 'detail') {
+                await page.locator('[data-action="view:detail"]').click();
+            }
+            await heading('https').waitFor();
+            const offsets = await heading('https').evaluate(summary => {
+                const header = summary.getBoundingClientRect();
+                const chevron = summary.querySelector('.disclosure-icon').getBoundingClientRect();
+                const count = summary.querySelector('.link-group-count').getBoundingClientRect();
+                const card = summary.parentElement.querySelector('.link-card').getBoundingClientRect();
+                return {
+                    cardWidth: card.width,
+                    headerLeft: header.left - card.left,
+                    headerRight: header.right - card.right,
+                    chevronLeft: chevron.left - card.left,
+                    countRight: count.right - card.right
+                };
+            });
+            assert.ok(offsets.cardWidth > 0, `The card is visible at ${width}px`);
+            for (const edge of ['headerLeft', 'headerRight', 'chevronLeft', 'countRight']) {
+                assert.ok(Math.abs(offsets[edge]) < 1, `Section ${edge} at ${width}px: ${offsets[edge]}`);
+            }
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+
         await heading('https').press('Enter');
         assert.equal(await title('https', 'Warranty').isHidden(), true);
         await search.fill('replacement parts');
@@ -337,6 +363,7 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         await page.getByRole('tab', { name: 'Documentation' }).click();
         const section = page.locator('.linked-exhibits');
         const heading = section.getByRole('button', { name: 'Linked exhibits', exact: true });
+        const chevron = heading.locator('.disclosure-icon');
         const add = section.getByRole('button', { name: 'Add linked exhibit' });
         const form = section.locator('#linked-exhibit-form');
         const card = section.locator('.link-card');
@@ -345,17 +372,20 @@ test('linked exhibits can be added, edited and removed inline from Documentation
             await form.getByRole('combobox', { name: 'Choose an exhibit' }).click();
             await page.getByRole('option', { name, exact: true }).click();
         };
+        assert.equal(await chevron.count(), 0);
         await heading.click();
         assert.equal(await heading.getAttribute('aria-expanded'), 'false');
         assert.equal(await add.isVisible(), true);
         await add.click();
         assert.equal(await heading.getAttribute('aria-expanded'), 'true');
+        assert.equal(await chevron.count(), 0);
         assert.equal(await page.locator('#link-title').isHidden(), true);
         assert.equal(await form.locator('#link-title, #link-url').count(), 0);
         await choose(destination);
         await form.getByRole('textbox', { name: 'Description' }).fill('Service instructions');
         await form.getByRole('button', { name: 'Save' }).click();
         await title.getByText(destination, { exact: true }).waitFor();
+        assert.equal(await chevron.isVisible(), true);
         assert.equal(await page.locator('#link-title').isVisible(), true);
         assert.equal(await card.locator('.document-url').textContent(), 'Gallery');
         assert.equal(await card.locator('a, [data-copy]').count(), 0);
@@ -371,6 +401,7 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         await card.getByRole('button', { name: 'Remove: ' + alternate }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
         await card.waitFor({ state: 'detached' });
+        assert.equal(await chevron.count(), 0);
         assert.equal(await add.isVisible(), true);
     } finally {
         await context.close();

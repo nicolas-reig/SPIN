@@ -60,6 +60,51 @@ test('status menu opens after replacing an animated inspector', { timeout: 30000
     }
 });
 
+test('exhibit selection keeps the filtered explorer stationary', { timeout: 30000 }, async () => {
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
+    try {
+        await installTransport(context, installation.app, audit);
+        await context.addInitScript(() => {
+            window.sidebarAnimations = 0;
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function (...args) {
+                if (this.id === 'sidebar') window.sidebarAnimations++;
+                return animate.apply(this, args);
+            };
+        });
+        const page = await context.newPage();
+        const floor = installation.fixture.home_floor;
+        const [first, second, third] = installation.fixture.exhibits.filter(row => row.floor_id === floor);
+        const row = exhibit => page.locator('[data-select=' + JSON.stringify(exhibit.id) + ']');
+        const search = page.locator('#search');
+        const animations = () => page.evaluate(() => window.sidebarAnimations);
+        await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
+        await search.fill(first.id);
+        await row(first).click();
+        assert.equal(await row(first).getAttribute('aria-pressed'), 'true');
+        assert.equal(await animations(), 0, 'Selecting a search result keeps the sidebar stationary');
+
+        await search.clear();
+        const filters = page.locator('#sidebar .filter-menu > summary');
+        await filters.click();
+        const floorLabel = await page.locator(`#floor-filter > option[value="${floor}"]`).textContent();
+        await page.locator('#floor-filter + .select-button').click();
+        await page.getByRole('option', { name: floorLabel, exact: true }).click();
+        await page.keyboard.press('Escape');
+        await row(second).press('Enter');
+        assert.equal(await row(second).getAttribute('aria-pressed'), 'true');
+        assert.equal(await animations(), 0, 'Selecting a filtered result keeps the sidebar stationary');
+
+        await page.locator('#sidebar .active-filters [data-action=clear]').click();
+        await row(third).click();
+        assert.equal(await animations(), 1, 'The unfiltered sidebar still animates');
+        assert.deepEqual(audit.errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 test('the explorer owns the app menu in both editors', { timeout: 30000 }, async () => {
     const audit = { requests: [], blockedWrites: [], errors: [] };
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });

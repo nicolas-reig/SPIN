@@ -1026,7 +1026,8 @@ function renderInspector({ origin = 'other', focusSelection = false, replaceSele
     renderInspectorEditActions();
     if (edit && !wallEditing && !creationOpen && !editConflict?.open) inspectorNavigation.update(editSelection, hardwareSelection, { previous: navigation, focus: focusSelection });
     else inspectorNavigation.reset();
-    if (panelMotion.update(context, ids, { origin, replace: replaceSelection })) {
+    const animateSidebar = !$('#sidebar .active-filters:not([hidden])');
+    if (panelMotion.update(context, ids, { origin, replace: replaceSelection, animateSidebar })) {
         const title = $('#inspector h1')?.textContent;
         const message = `${t('detail')}: ${title}`;
         if (title && $('#inspector-update').textContent !== message) $('#inspector-update').textContent = message;

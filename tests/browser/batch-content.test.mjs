@@ -131,6 +131,19 @@ test('documentation groups by scheme and keeps search and inline edits usable', 
         assert.deepEqual(await titles('https'), ['Training', 'Visual documentation', 'Warranty']);
         assert.deepEqual(await titles('ms-excel'), ['Spreadsheet']);
 
+        for (const width of [1440, 820, 390]) {
+            await page.setViewportSize({ width, height: 1000 });
+            const offsets = await heading('https').evaluate(summary => {
+                const chevron = summary.querySelector('.disclosure-icon').getBoundingClientRect();
+                const count = summary.querySelector('.link-group-count').getBoundingClientRect();
+                const link = summary.parentElement.querySelector('.document-open').getBoundingClientRect();
+                return { left: chevron.left - link.left, right: count.right - link.right };
+            });
+            assert.ok(Math.abs(offsets.left) < 1, `Section left inset at ${width}px: ${offsets.left}`);
+            assert.ok(Math.abs(offsets.right) < 1, `Section right inset at ${width}px: ${offsets.right}`);
+        }
+        await page.setViewportSize({ width: 1440, height: 1000 });
+
         await heading('https').press('Enter');
         assert.equal(await title('https', 'Warranty').isHidden(), true);
         await search.fill('replacement parts');

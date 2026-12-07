@@ -509,8 +509,8 @@ summary {
     scrollbar-color: #bbc0c5 transparent;
 }
 
-.exhibit-group, .link-group { margin-bottom: 10px; }
-:is(.exhibit-group, .link-group) > summary {
+.exhibit-group, .link-group, .linked-exhibits { margin-bottom: 10px; }
+:is(.exhibit-group > summary, .link-group > summary, .linked-exhibits-toggle) {
     min-height: 34px;
     padding: 6px var(--sidebar-label-inset, 12px);
     justify-content: flex-start;
@@ -524,6 +524,32 @@ summary {
 :is(.exhibit-group, .link-group) > summary .disclosure-icon { width: 14px; height: 14px; flex: none; }
 .exhibit-group-label, .link-group-label { overflow-wrap: anywhere; }
 .exhibit-group-count, .link-group-count { margin-left: auto; font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.linked-exhibits-heading {
+    display: flex;
+    align-items: center;
+    padding-inline: var(--sidebar-label-inset, 12px);
+    color: var(--muted);
+}
+.linked-exhibits-heading :is(.linked-exhibits-toggle, [data-action="addLinkedExhibit"]) {
+    padding-inline: 0;
+    background: transparent;
+}
+.linked-exhibits-heading :is(.linked-exhibits-toggle, [data-action="addLinkedExhibit"]):hover {
+    background: transparent;
+}
+.linked-exhibits-heading [data-action="addLinkedExhibit"] {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    color: inherit;
+}
+.linked-exhibits-heading svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+}
+.linked-exhibits-heading [aria-expanded="true"] .disclosure-icon { transform: rotate(90deg); }
+.linked-exhibits-heading [data-action="addLinkedExhibit"] svg { stroke-width: 2; }
 
 .exhibit-row {
     width: 100%;
@@ -1418,7 +1444,7 @@ button.map-top-circle {
     gap: 12px;
 }
 
-.document-open:hover {
+a.document-open:hover {
     color: var(--accent);
 }
 
@@ -1463,6 +1489,8 @@ button.map-top-circle {
     font-size: .75rem;
     min-height: 32px;
 }
+.linked-exhibit-actions { justify-content: flex-end; }
+.link-composer #link-target + .select-button { width: 100%; }
 
 .composer.link-composer {
     padding: 12px 16px;
@@ -2476,6 +2504,27 @@ html[data-color-mode]:not([data-color-mode=default]) {
 }
 .selection-menu button:hover, .selection-menu button[aria-selected=true] {
     background: #edf0f4;
+}
+.searchable-selection-menu {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.searchable-selection-menu > input {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    margin-bottom: 4px;
+    padding: 8px 10px;
+}
+.selection-menu-options {
+    min-height: 0;
+    overflow-y: auto;
+}
+.searchable-selection-menu > [role="status"] {
+    padding: 8px 10px;
+    color: var(--muted);
+    font-size: .8125rem;
 }
 .popover .select-button {
     margin: 4px 0 8px;

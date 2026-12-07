@@ -520,6 +520,7 @@ function appMenu() {
             ${edit ? wallEditing ? menuButton('editStructure', 'wallEditor:off', 'pencil-line') :
                 menuButton('wallEditor', 'wallEditor:on', 'pencil-line', creation || editConflict ? 'disabled' : '') :
                 menuButton('editStructure', 'enterEdit', 'pencil-line')}
+            <a class="menu-action" href="https://github.com/nicolas-reig/SPIN/issues/new" target="_blank" rel="noopener noreferrer">${icon('external-link')}<span>${esc(t('contact'))}</span></a>
         </div>
     </details>`;
 }

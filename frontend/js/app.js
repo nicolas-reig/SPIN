@@ -679,7 +679,7 @@ function renderList() {
         const members = group.records.map(row).join('');
         if (!group.key) return members;
         return `<details class="exhibit-group" data-exhibit-group="${esc(group.key)}" ${exhibitGroupState.isOpen(group.key) ? 'open' : ''}>
-            <summary data-group-toggle data-disclosure="true">${icon('chevron-right', 'disclosure-icon')}<span class="exhibit-group-label">${esc(group.name)}</span><span class="exhibit-group-count">${group.records.length}</span></summary>
+            <summary data-group-toggle data-disclosure="true" ${editHelp('multiSelectSectionHint')}>${icon('chevron-right', 'disclosure-icon')}<span class="exhibit-group-label">${esc(group.name)}</span><span class="exhibit-group-count">${group.records.length}</span></summary>
             <div class="exhibit-group-members">${members}</div></details>`;
     }).join('') : `<p class="empty">${esc(t('noResults'))}</p>`;
     if (focused && document.activeElement === document.body) {
@@ -815,7 +815,7 @@ async function updateMap(reset = false) {
     updateTransformFields(null, { groupsOnly: true });
 }
 
-async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other') {
+async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other', sectionIds = null) {
     if (!snapshot || editSave?.saving) return;
     const clicked = data().exhibits.find(record => record.id === id);
     if (wallActive() || extend && !clicked) return;
@@ -845,7 +845,8 @@ async function select(id, instanceIndex = 0, extend = false, hardware = false, o
     } else if (extend) {
         hardwareSelection = [];
         const selection = selectionIds();
-        if (selection.has(id)) selection.delete(id);
+        if (sectionIds) sectionIds.forEach(member => selection.add(member));
+        else if (selection.has(id)) selection.delete(id);
         else selection.add(id);
         selected = selection.has(selected) ? selected : [...selection][0] || null;
     } else {
@@ -2899,6 +2900,13 @@ document.addEventListener('click', async event => {
         event.preventDefault();
         if (editSave?.saving) return;
         const section = groupHeading.parentElement;
+        if (event.shiftKey) {
+            const ids = new Set([...section.querySelectorAll('[data-select]')].map(row => row.dataset.select));
+            const primary = data().exhibits.find(record => record.floorId === floorId && ids.has(record.id))?.id ?? ids.values().next().value;
+            exhibitGroupState.setOpen(section.dataset.exhibitGroup, true);
+            select(primary, 0, true, false, 'sidebar', ids);
+            return;
+        }
         section.open = !section.open;
         exhibitGroupState.setOpen(section.dataset.exhibitGroup, section.open);
         return;

@@ -35,7 +35,7 @@ try {
         $views = '{"2D":' . $json . ',"top":' . $valid . ',"three":' . $valid . '}';
         $floorRaw = '{"4":{"de":"Test Ω","en":"Test Ω","views":' . $views . '}}';
         testWrite($floorPath, $floorRaw);
-        $metaRaw = '{"views":' . $views . '}';
+        $metaRaw = '{"id":"' . str_repeat('a', 32) . '","views":' . $views . '}';
         testWrite($metaPath, $metaRaw);
         $snapshot = $store->snapshot();
         foreach ([$snapshot['floors'][0]['views'], testExhibit($snapshot, 'Synthetic')['views']] as $readViews) {

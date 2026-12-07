@@ -3,7 +3,7 @@ import { normalizePlacement } from './domain.js';
 const text = value => typeof value === 'string' && value.trim();
 export const hasNoteDraft = draft => Boolean(text(draft?.body) || draft?.images?.length ||
     draft?.existingImages?.length || draft?.noteId || text(draft?.signature));
-export const hasLinkDraft = draft => Boolean(draft?.id || text(draft?.title) ||
+export const hasLinkDraft = draft => Boolean(draft?.id || text(draft?.targetId) || text(draft?.title) ||
     text(draft?.url) || text(draft?.description));
 
 // Colons are reserved in exhibit IDs, so batch drafts can share the existing stores.

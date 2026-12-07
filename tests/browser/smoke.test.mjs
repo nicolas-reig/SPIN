@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { before, after, test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { chromium } from 'playwright';
 import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
 import { installTransport, TEST_ORIGIN } from '../visual/transport.mjs';
@@ -55,6 +56,51 @@ test('status menu opens after replacing an animated inspector', { timeout: 30000
         assert.equal(await toggle.evaluate(button => button === document.activeElement), true);
         assert.deepEqual(audit.errors, []);
         assert.deepEqual(audit.blockedWrites, []);
+    } finally {
+        await context.close();
+    }
+});
+
+test('exhibit selection keeps the filtered explorer stationary', { timeout: 60000 }, async () => {
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
+    try {
+        await installTransport(context, installation.app, audit);
+        await context.addInitScript(() => {
+            window.sidebarAnimations = 0;
+            const animate = Element.prototype.animate;
+            Element.prototype.animate = function (...args) {
+                if (this.id === 'sidebar') window.sidebarAnimations++;
+                return animate.apply(this, args);
+            };
+        });
+        const page = await context.newPage();
+        const floor = installation.fixture.home_floor;
+        const [first, second, third] = installation.fixture.exhibits.filter(row => row.floor_id === floor);
+        const row = exhibit => page.locator('[data-select=' + JSON.stringify(exhibit.id) + ']');
+        const search = page.locator('#search');
+        const animations = () => page.evaluate(() => window.sidebarAnimations);
+        await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
+        await search.fill(first.id);
+        await row(first).click();
+        assert.equal(await row(first).getAttribute('aria-pressed'), 'true');
+        assert.equal(await animations(), 0, 'Selecting a search result keeps the sidebar stationary');
+
+        await search.clear();
+        const filters = page.locator('#sidebar .filter-menu > summary');
+        await filters.click();
+        const floorLabel = await page.locator(`#floor-filter > option[value="${floor}"]`).textContent();
+        await page.locator('#floor-filter + .select-button').click();
+        await page.getByRole('option', { name: floorLabel, exact: true }).click();
+        await page.keyboard.press('Escape');
+        await row(second).press('Enter');
+        assert.equal(await row(second).getAttribute('aria-pressed'), 'true');
+        assert.equal(await animations(), 0, 'Selecting a filtered result keeps the sidebar stationary');
+
+        await page.locator('#sidebar .active-filters [data-action=clear]').click();
+        await row(third).click();
+        assert.equal(await animations(), 1, 'The unfiltered sidebar still animates');
+        assert.deepEqual(audit.errors, []);
     } finally {
         await context.close();
     }
@@ -158,6 +204,76 @@ test('inspector cancel discards only the selection and inspector save enters glo
     }
 });
 
+test('wall editor searches larger lists and stages dimension and removal changes', { timeout: 60000 }, async () => {
+    const seeded = await syntheticInstallation();
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    try {
+        const floor = seeded.fixture.home_floor;
+        const walls = Array.from({ length: 9 }, (_, index) =>
+            `<path id="wall-gallery-${index}" d="M 0 ${index} L 8 ${index}" data-height="2.5" data-thickness="0.2" data-doors="${index === 8 ? '[[0.25,0.5]]' : '[]'}"><title>Gallery ${index + 1}</title></path>`);
+        await writeFile(path.join(seeded.root, 'Assets', 'Floors', floor, 'walls.svg'),
+            `<svg xmlns="http://www.w3.org/2000/svg">${walls.join('')}</svg>`);
+        await installTransport(context, seeded.app, audit);
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
+        await page.locator('#sidebar .app-menu summary').click();
+        await page.locator('[data-action="enterEdit"]').click();
+        await page.locator('#editbar .editor-switch').click();
+
+        const search = page.getByRole('searchbox', { name: 'Search walls' });
+        const rows = page.locator('[data-wall-sidebar]');
+        await search.fill('gAllery 9');
+        assert.equal(await rows.count(), 1);
+        const row = rows.first();
+        await row.press('Enter');
+        assert.equal(await row.getAttribute('aria-pressed'), 'true');
+        const activeEntry = page.locator('[data-wall-entry].active');
+        await page.locator('#sidebar h2').hover();
+        const background = await activeEntry.evaluate(element => getComputedStyle(element).backgroundColor);
+        await row.hover({ position: { x: 24, y: 24 } });
+        assert.equal(await activeEntry.evaluate(element => getComputedStyle(element).backgroundColor), background);
+
+        const inspector = page.locator('#inspector');
+        assert.equal(await inspector.getByRole('heading', { name: 'Gallery 9' }).count(), 1);
+        const height = inspector.getByRole('spinbutton', { name: 'Height (m)' });
+        const thickness = inspector.getByRole('spinbutton', { name: 'Thickness (m)' });
+        await height.fill('3.4567894');
+        await height.press('Enter');
+        await thickness.fill('0.4');
+        await thickness.press('Tab');
+        assert.equal(await height.inputValue(), '3.456789');
+        assert.equal(await thickness.inputValue(), '0.4');
+        assert.equal(await inspector.locator('#wall-name, [type=range], [data-wall-command=remove], .wall-properties [role=status]').count(), 0);
+
+        const brush = page.getByRole('button', { name: 'Brush doorway' });
+        assert.match(await brush.getAttribute('title'), /Hold Alt/);
+        await brush.click();
+        const door = inspector.locator('.model-instance').filter({ hasText: 'Door 1' });
+        assert.equal(await door.getByRole('button').count(), 1);
+        await door.getByRole('button', { name: 'Remove: Door 1' }).click();
+        assert.equal(await door.count(), 0);
+        assert.equal(await height.inputValue(), '3.456789');
+        assert.equal(await thickness.inputValue(), '0.4');
+
+        await activeEntry.getByRole('button', { name: 'Remove wall: Gallery 9' }).click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        assert.equal(await row.getAttribute('aria-pressed'), 'true');
+        await inspector.getByRole('button', { name: 'Remove wall', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+        assert.equal(await search.isHidden(), true);
+        assert.equal(await rows.count(), 8);
+        assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+        assert.deepEqual(audit.errors, []);
+        assert.deepEqual(audit.blockedWrites, []);
+    } finally {
+        await context.close();
+        await seeded.cleanup();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]
@@ -178,7 +294,12 @@ for (const [name, viewport] of [
             const detail = page.locator('[data-action="view:detail"]');
             const inspector = page.locator('#inspector');
             const heading = inspector.locator('.wall-header h1');
-            const wallName = inspector.locator('#wall-name');
+            const rename = async (control, name) => {
+                await control.click();
+                await page.locator('#dialog #wall-name').fill(name);
+                await page.locator('#dialog button[type=submit]').click();
+            };
+            const renameInInspector = inspector.getByRole('button', { name: 'Rename wall', exact: true });
             const walls = page.locator('#exhibit-list [data-wall-sidebar]');
             const canvas = page.locator('#map-canvas:not(.floor-loading) canvas[data-wall-editor]');
             const anchors = page.locator('.wall-overlay .wall-anchor');
@@ -208,21 +329,28 @@ for (const [name, viewport] of [
             await heading.waitFor();
             assert.equal(await heading.textContent(), 'Wall 1');
             assert.equal(await walls.count(), 0);
-            await wallName.fill('Gallery partition');
-            await wallName.press('Tab');
+            await rename(renameInInspector, 'Gallery partition');
             assert.equal(await heading.textContent(), 'Gallery partition');
 
             if (mobile) await map.tap();
             await drawPoint(.67);
             assert.equal(await anchors.count(), 2);
             if (mobile) await list.tap();
-            assert.equal(await walls.first().textContent(), 'Gallery partition');
-            await walls.first().click();
+            assert.equal(await walls.first().getAttribute('aria-label'), 'Gallery partition');
+            const selectedWall = page.locator('[data-wall-entry].active');
+            const lastWord = await selectedWall.locator('.exhibit-name-end > span').boundingBox();
+            const pencil = await selectedWall.getByRole('button', { name: 'Rename wall: Gallery partition' }).boundingBox();
+            const trash = await selectedWall.getByRole('button', { name: 'Remove wall: Gallery partition' }).boundingBox();
+            assert.ok(lastWord && pencil && trash);
+            assert.ok(Math.abs(pencil.x - lastWord.x - lastWord.width) < 5, 'The pencil follows the wall name');
+            assert.ok(trash.x > pencil.x + pencil.width, 'The trash button sits to the right of the pencil');
+            await walls.first().click({ position: { x: 24, y: 24 } });
             await heading.waitFor();
             assert.equal(await heading.textContent(), 'Gallery partition');
-            await wallName.fill('Renamed partition');
-            await wallName.press('Tab');
+            const renameSelected = mobile ? renameInInspector : page.getByRole('button', { name: 'Rename wall: Gallery partition' });
+            await rename(renameSelected, 'Renamed partition');
             assert.equal(await heading.textContent(), 'Renamed partition');
+            assert.equal(await walls.first().getAttribute('aria-label'), 'Renamed partition');
 
             if (mobile) {
                 await inspector.getByRole('combobox', { name: 'Walls on this floor' }).tap();
@@ -253,8 +381,7 @@ for (const [name, viewport] of [
 
             if (mobile) await list.tap();
             await page.locator('[data-action="newWall"]').click();
-            await wallName.fill('Unfinished partition');
-            await wallName.press('Tab');
+            await rename(renameInInspector, 'Unfinished partition');
             await save.click();
             assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
             assert.equal(await signature.evaluate(input => input === document.activeElement), true);

@@ -3085,7 +3085,8 @@ body.editing .exhibit-entry.active .icon-button.danger {
 .exhibit-transform > .vector {
     padding-inline: 4px;
 }
-:is(#structure-form, [data-snapshot-id="structure-form"]) > .exhibit-transform {
+:is(#structure-form, [data-snapshot-id="structure-form"]) > .exhibit-transform,
+.wall-dimensions {
     padding: 16px;
     border-radius: 8px;
     background: #fff;
@@ -3717,9 +3718,6 @@ body.editing .exhibit-entry.active .icon-button.danger {
 body.wall-editing {
     --edit-accent: #565f69;
 }
-.wall-editing #sidebar :is(.search-row, .active-filters, [data-action="newExhibit"]) {
-    display: none;
-}
 .wall-editing #sidebar .sidebar-footer {
     margin-top: auto;
 }
@@ -3782,23 +3780,6 @@ body.wall-editing {
     fill: #55616d;
     stroke: #f9fafb;
 }
-.wall-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-}
-.wall-header h1 { min-width: 0; overflow-wrap: anywhere; }
-.wall-list-item {
-    display: block;
-    width: 100%;
-    text-align: left;
-    overflow-wrap: anywhere;
-}
-.wall-list-item[aria-pressed=true] {
-    background: var(--edit-accent);
-    color: white;
-}
 @media (min-width: 861px) {
     .wall-properties .wall-select-field { display: none; }
 }
@@ -3807,7 +3788,6 @@ body.wall-editing {
     align-content: start;
     gap: 12px;
 }
-.wall-properties #door-radius { accent-color: var(--edit-accent); }
 .wall-properties .field {
     min-width: 0;
 }
@@ -3820,20 +3800,20 @@ body.wall-editing {
     display: none;
 }
 .wall-dimensions {
-    align-items: start;
-}
-.wall-dimensions .field {
-    flex: 1;
-}
-.wall-doors {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-}
-.wall-doors li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+    display: grid;
     gap: 8px;
-    margin-top: 6px;
+}
+.wall-dimension-label {
+    margin: 0;
+    padding-top: 6px;
+    font-size: .8125rem;
+    font-weight: 500;
+}
+#structure-panel .wall-dimensions input {
+    padding-inline: 9px;
+    cursor: text;
+}
+.door-name {
+    overflow-wrap: anywhere;
+    font-weight: 500;
 }

@@ -3,15 +3,16 @@ import { escape as esc } from './html.js';
 
 const labelSelector = '.adaptive-exhibit-name';
 
+export function exhibitNameWithAction(name, action) {
+    const end = name.search(/\S+\s*$/u);
+    return `<span aria-hidden="true">${esc(name.slice(0, end))}</span><span class="exhibit-name-end"><span aria-hidden="true">${esc(name.slice(end))}</span>${action}</span>`;
+}
+
 export function adaptiveExhibitName(name, action = '') {
     const suffix = exhibitNameSuffix(name);
     const prefix = name.slice(0, name.length - suffix.length);
     const prefixHTML = prefix ? `<span class="exhibit-name-prefix"${action ? ' aria-hidden="true"' : ''}>${esc(prefix)}</span>` : '';
-    let text = esc(suffix);
-    if (action) {
-        const end = suffix.search(/\S+\s*$/u);
-        text = `<span aria-hidden="true">${esc(suffix.slice(0, end))}</span><span class="exhibit-name-end"><span aria-hidden="true">${esc(suffix.slice(end))}</span>${action}</span>`;
-    }
+    const text = action ? exhibitNameWithAction(suffix, action) : esc(suffix);
     if (!prefix) return text;
     return `<span class="adaptive-exhibit-name" title="${esc(name)}"><span class="exhibit-name-text">${prefixHTML}${text}</span><span class="exhibit-name-probe" aria-hidden="true"><span data-full-exhibit-name="${esc(name)}"${action ? ' class="with-exhibit-action"' : ''}></span></span></span>`;
 }

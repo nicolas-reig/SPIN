@@ -118,7 +118,7 @@ def matrix_fixture(stage, seed=271828):
                 instances.append({'model': model['id'], 'transform': transform})
             write_json(folder / '.exhibit.json', {'floor': int(item['id']), 'status': status,
                                                  'transform': identity, 'models': instances, 'views': {}})
-            note = folder / 'Notizen' / 'Visual 10_11_2026 12.00.md'
+            note = folder / 'Posts' / 'Visual 10_11_2026 12.00.md'
             note.parent.mkdir(parents=True, exist_ok=True)
             note.write_text('# Deterministic visual fixture\n\nA post with **bold**, a [link](https://example.invalid) and a list.\n\n1. First\n2. Second\n')
             os.utime(note, ns=(FIXED_NS, FIXED_NS))

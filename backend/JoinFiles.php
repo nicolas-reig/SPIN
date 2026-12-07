@@ -92,7 +92,7 @@ final class JoinFiles
             $names = $this->names($path);
             $existing = $names[mb_strtolower($part, 'UTF-8')] ?? null;
             if ($existing !== null && is_dir($path . '/' . $existing) && !is_link($path . '/' . $existing)) {
-                if ($root && $index === 0 && in_array($part, ['Notizen', 'Fotos', 'Links'], true) && $existing !== $part) {
+                if ($root && $index === 0 && in_array($part, ['Posts', 'Photos', 'Links'], true) && $existing !== $part) {
                     throw new ApiError('invalidPath');
                 }
                 $part = $existing;

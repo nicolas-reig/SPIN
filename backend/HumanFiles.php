@@ -163,7 +163,7 @@ final class HumanFiles
         $notes = [];
         $links = [];
         $fingerprints = [];
-        $noteFolder = $exhibit . '/Notizen';
+        $noteFolder = $exhibit . '/Posts';
         foreach ($this->files($noteFolder, '.md') as $name => $path) {
             $dated = self::datedFilename($name);
             if (!$dated) {
@@ -236,7 +236,7 @@ final class HumanFiles
 
     private function findNote(string $exhibit, string $id): ?string
     {
-        $folder = $exhibit . '/Notizen';
+        $folder = $exhibit . '/Posts';
         foreach ($this->files($folder, '.md') as $name => $path) {
             if (self::noteId($folder, $name) === $id) {
                 return $name;
@@ -247,7 +247,7 @@ final class HumanFiles
 
     private function findPhoto(string $exhibit, string $id): ?string
     {
-        $folder = $exhibit . '/Fotos';
+        $folder = $exhibit . '/Photos';
         foreach ($this->files($folder, '') as $name => $path) {
             if (preg_match('/\.(jpe?g|png|webp)$/iu', $name) && self::photoId($folder, $name) === $id) {
                 return $name;
@@ -258,13 +258,13 @@ final class HumanFiles
 
     public function saveNote(string $exhibit, string $action, array $note, string $signature, string $requestId): void
     {
-        $folder = $exhibit . '/Notizen';
+        $folder = $exhibit . '/Posts';
         $this->directory($folder);
         $body = $action === 'deleteNote' ? 'deleted by ' . $signature . "\n" : rtrim($note['body']);
         if ($action !== 'deleteNote') {
             foreach ($note['images'] as $image) {
                 $photo = $this->findPhoto($exhibit, $image) ?? throw new ApiError('invalidImage');
-                $body .= "\n\n![Foto](../Fotos/" . rawurlencode($photo) . ')';
+                $body .= "\n\n![Foto](../Photos/" . rawurlencode($photo) . ')';
             }
             if ($action === 'correctNote') {
                 $body .= "\n\n<!-- edited by " . str_replace(['<', '>', "\n"], '', $signature) . ' -->';
@@ -334,7 +334,7 @@ final class HumanFiles
     public function savePhoto(string $exhibit, string $signature, string $requestId, string $bytes, string $mime): array
     {
         $extension = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$mime] ?? throw new ApiError('invalidImage');
-        $folder = $exhibit . '/Fotos';
+        $folder = $exhibit . '/Photos';
         $name = $this->newFile($folder, $signature, $extension, $bytes, $requestId);
         return ['id' => self::photoId($folder, $name), 'name' => $name];
     }
@@ -360,7 +360,7 @@ final class HumanFiles
         if (!preg_match('/\.(jpe?g|png|webp)$/iu', $name)) {
             throw new ApiError('invalidPath');
         }
-        $path = $this->path($exhibit . '/Fotos/' . $name);
+        $path = $this->path($exhibit . '/Photos/' . $name);
         if (!is_file($path)) {
             throw new ApiError('notFound', 404);
         }

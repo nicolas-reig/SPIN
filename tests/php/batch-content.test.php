@@ -26,7 +26,7 @@ try {
     $missing = $post;
     $missing['targets'][1]['exhibitId'] = 'Missing';
     testError(fn() => $store->mutate($missing, $uploads), 'notFound', 404);
-    testCheck(!is_dir($exhibits . '/North/Notizen') && !is_dir($exhibits . '/North/Fotos'), 'Failed post batches roll back earlier posts and photos');
+    testCheck(!is_dir($exhibits . '/North/Posts') && !is_dir($exhibits . '/North/Photos'), 'Failed post batches roll back earlier posts and photos');
     $duplicate = $post;
     $duplicate['targets'][1] = $duplicate['targets'][0];
     testError(fn() => $store->mutate($duplicate, $uploads), 'invalidInput');
@@ -35,8 +35,9 @@ try {
     foreach (['North', 'South'] as $id) {
         $notes = testExhibit($posted, $id)['notes'];
         testCheck(count($notes) === 1 && $notes[0]['author'] === 'Synthetic Tester', 'Each recipient gets a signed copy');
+        testCheck(is_file($exhibits . '/' . $id . '/Posts/' . $notes[0]['file']), 'Batch posts are written to Posts');
         testCheck(str_starts_with($notes[0]['body'], $post['body']), 'The Markdown body is retained');
-        preg_match('~\(\.\./Fotos/([^)]*)\)~', $notes[0]['body'], $match);
+        preg_match('~\(\.\./Photos/([^)]*)\)~', $notes[0]['body'], $match);
         testCheck(isset($match[1]), 'The post references an exhibit-relative photo');
         $asset = $store->namedPhoto($id, rawurldecode($match[1]));
         testCheck(file_get_contents($asset['path']) === $photo, 'Each recipient has its own photo');

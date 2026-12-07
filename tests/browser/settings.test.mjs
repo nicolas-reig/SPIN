@@ -43,7 +43,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
         await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
     };
     const circleSwitch = page.getByRole('switch', { name: 'Top Circle' });
-    const labelSwitch = page.getByRole('switch', { name: 'Group labels' });
+    const labelSwitch = page.getByRole('switch', { name: 'Area labels' });
     await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
     await openSettings();
     assert.equal(await page.locator('.palette-option').count(), 5);

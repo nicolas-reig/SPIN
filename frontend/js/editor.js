@@ -36,7 +36,7 @@ export function createNoteEditor(host, { value, label, placeholder, onChange, on
         nodeViews: {
             image(node) {
                 const image = document.createElement('img');
-                const match = /^\.\.\/Fotos\/([^/?#]+)$/i.exec(node.attrs.src || '');
+                const match = /^\.\.\/Photos\/([^/?#]+)$/i.exec(node.attrs.src || '');
                 if (match && exhibitId) {
                     try {
                         const name = decodeURIComponent(match[1]);

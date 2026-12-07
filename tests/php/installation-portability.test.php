@@ -16,7 +16,7 @@ function portableDataset(string $assets, string $exhibits, array $floors, string
         'floor' => end($floors), 'status' => 'problem', 'models' => [['model' => $model]],
         'lastEditedBy' => 'Synthetic Prüfer Ω'
     ]));
-    testWrite($exhibits . '/' . $name . '/Notizen/Tester 01_01_2026 10.00.md', 'Synthetic portable data: Grüße 中文 🧪');
+    testWrite($exhibits . '/' . $name . '/Posts/Tester 01_01_2026 10.00.md', 'Synthetic portable data: Grüße 中文 🧪');
     return $model;
 }
 

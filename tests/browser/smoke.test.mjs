@@ -85,7 +85,7 @@ test('the explorer owns the app menu in both editors', { timeout: 30000 }, async
         assert.equal(await toWalls.textContent(), 'Wall Editor');
         assert.equal(await toWalls.locator('.lucide-brick-wall').count(), 1);
         await toWalls.click();
-        assert.equal(await page.locator('#inspector .wall-header').count(), 1);
+        assert.equal(await page.locator('#inspector').getAttribute('aria-hidden'), 'true');
         assert.equal(await page.locator('.app-menu').count(), 1);
         assert.equal(await label.textContent(), 'Wall Editor');
         await menu.click();
@@ -148,9 +148,9 @@ test('inspector cancel discards only the selection and inspector save enters glo
         await page.locator('[data-action="newWall"]').click();
         assert.equal(await cancel.isVisible(), true);
         await cancel.click();
-        assert.equal(await page.locator('#wall-name').count(), 0);
+        assert.equal(await page.locator('#inspector').getAttribute('aria-hidden'), 'true');
         assert.equal(await cancel.isVisible(), false);
-        assert.equal(await save.isEnabled(), true);
+        assert.equal(await page.locator('#editbar [data-action="saveExit"]').isEnabled(), true);
         assert.deepEqual(audit.errors, []);
         assert.deepEqual(audit.blockedWrites, []);
     } finally {
@@ -162,6 +162,112 @@ for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]
 ]) {
+    test(`${name}: the wall inspector follows an automatically created wall`, { timeout: 60000 }, async () => {
+        const mobile = name === 'mobile';
+        const context = await browser.newContext({ viewport, hasTouch: mobile, reducedMotion: 'reduce' });
+        const audit = { requests: [], blockedWrites: [], errors: [] };
+        try {
+            await installTransport(context, installation.app, audit);
+            await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+            const page = await context.newPage();
+            const floor = installation.fixture.home_floor;
+            const exhibit = installation.fixture.exhibits.find(record => record.floor_id === floor);
+            await page.goto(TEST_ORIGIN + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+            const list = page.locator('[data-action="view:list"]');
+            const map = page.locator('[data-action="view:map"]');
+            const detail = page.locator('[data-action="view:detail"]');
+            const inspector = page.locator('#inspector');
+            const heading = inspector.locator('.wall-header h1');
+            const wallName = inspector.locator('#wall-name');
+            const walls = page.locator('#exhibit-list [data-wall-sidebar]');
+            const canvas = page.locator('#map-canvas:not(.floor-loading) canvas[data-wall-editor]');
+            const anchors = page.locator('.wall-overlay .wall-anchor');
+            const drawPoint = async fraction => {
+                await canvas.waitFor();
+                const { width, height } = await canvas.boundingBox();
+                const options = { position: { x: width * fraction, y: height * .48 } };
+                if (mobile) await canvas.tap(options);
+                else await canvas.click(options);
+            };
+
+            if (mobile) await list.tap();
+            await page.locator('#sidebar .app-menu summary').click();
+            await page.locator('[data-action="enterEdit"]').click();
+            await page.locator('#editbar .editor-switch').click();
+            assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+            assert.equal(await detail.isDisabled(), true);
+            if (mobile) assert.equal(await map.getAttribute('aria-current'), 'page');
+
+            await drawPoint(.43);
+            await anchors.first().waitFor();
+            assert.equal(await detail.isEnabled(), true);
+            if (mobile) {
+                assert.equal(await map.getAttribute('aria-current'), 'page');
+                await detail.tap();
+            }
+            await heading.waitFor();
+            assert.equal(await heading.textContent(), 'Wall 1');
+            assert.equal(await walls.count(), 0);
+            await wallName.fill('Gallery partition');
+            await wallName.press('Tab');
+            assert.equal(await heading.textContent(), 'Gallery partition');
+
+            if (mobile) await map.tap();
+            await drawPoint(.67);
+            assert.equal(await anchors.count(), 2);
+            if (mobile) await list.tap();
+            assert.equal(await walls.first().textContent(), 'Gallery partition');
+            await walls.first().click();
+            await heading.waitFor();
+            assert.equal(await heading.textContent(), 'Gallery partition');
+            await wallName.fill('Renamed partition');
+            await wallName.press('Tab');
+            assert.equal(await heading.textContent(), 'Renamed partition');
+
+            if (mobile) {
+                await inspector.getByRole('combobox', { name: 'Walls on this floor' }).tap();
+                await page.getByRole('option', { name: 'Choose a wall' }).tap();
+            } else await walls.first().press('Escape');
+            assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+            assert.equal(await detail.isDisabled(), true);
+            if (mobile) assert.equal(await map.getAttribute('aria-current'), 'page');
+            const saveAll = page.locator('#editbar [data-action="saveExit"]');
+            assert.equal(await saveAll.isEnabled(), true);
+
+            if (mobile) await list.tap();
+            await walls.first().click();
+            const save = inspector.locator('[data-action="saveExit"]');
+            const signature = page.locator('#edit-signature');
+            const confirm = page.locator('#editbar [data-action="confirmEditSave"]');
+            const cancelSigning = page.locator('[data-action="cancelEditSignature"]');
+            await save.click();
+            assert.equal(await walls.first().getAttribute('aria-pressed'), 'false');
+            assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+            assert.equal(await detail.isDisabled(), true);
+            if (mobile) assert.equal(await map.getAttribute('aria-current'), 'page');
+            assert.equal(await signature.evaluate(input => input === document.activeElement), true);
+            await signature.fill('Wall editor test');
+            assert.equal(await confirm.isEnabled(), true);
+            await cancelSigning.click();
+            assert.equal(await saveAll.isEnabled(), true);
+
+            if (mobile) await list.tap();
+            await page.locator('[data-action="newWall"]').click();
+            await wallName.fill('Unfinished partition');
+            await wallName.press('Tab');
+            await save.click();
+            assert.equal(await inspector.getAttribute('aria-hidden'), 'true');
+            assert.equal(await signature.evaluate(input => input === document.activeElement), true);
+            await cancelSigning.click();
+            if (mobile) await detail.tap();
+            assert.equal(await heading.textContent(), 'Unfinished partition');
+            assert.deepEqual(audit.errors, []);
+            assert.deepEqual(audit.blockedWrites, []);
+        } finally {
+            await context.close();
+        }
+    });
+
     test(`${name}: generated models, selection, filtering and accessibility load`, { timeout: 120000 }, async () => {
         const audit = { requests: [], blockedWrites: [], errors: [] };
         const errors = [];

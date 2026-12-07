@@ -170,11 +170,12 @@ const wallEditor = new WallEditor({
         const add = $('[data-action=newWall]');
         if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
     },
-    render: () => {
+    render: ({ showDetail = false } = {}) => {
         renderList();
         const add = $('[data-action=newWall]');
         if (add) add.disabled = Boolean(wallEditor.draft || walls().length >= 100);
         renderInspector();
+        if (showDetail) setView('detail');
         renderEditBar();
         wallEditor.draw();
         renderTransformToolbar();
@@ -191,6 +192,14 @@ const wallEditor = new WallEditor({
 });
 const wallActive = () => Boolean(edit && wallEditing);
 
+function hasInspector() {
+    if (edit && (creationOpen || editConflict?.open)) return true;
+    if (!wallActive()) return Boolean(exhibit());
+    const currentFloor = floor();
+    const hiddenDraft = wallEditor.draft && wallEditor.draft.id === editSave?.hiddenWallDraft;
+    return Boolean(currentFloor && !currentFloor.wallsInvalid && wallEditor.wall() && !hiddenDraft);
+}
+
 function switchWallEditor(active) {
     if (!edit || editSave?.saving || creation || editConflict) return;
     wallEditor.adoptDraft();
@@ -201,7 +210,7 @@ function switchWallEditor(active) {
     if (active) mapMode = 'top';
     render();
     syncEditTools();
-    setView(exhibit() || active ? 'detail' : 'map');
+    setView('detail');
     persistEdit();
 }
 
@@ -432,7 +441,7 @@ function restoreComposer() {
 }
 
 function setView(value) {
-    if (value === 'detail' && !exhibit() && !(edit && (creationOpen || editConflict?.open || wallEditing))) value = 'map';
+    if (value === 'detail' && !hasInspector()) value = 'map';
     collapseEmptyDraft();
     view = value;
     document.body.dataset.view = value;
@@ -647,6 +656,11 @@ document.fonts.ready.then(fitSidebar);
 function renderList() {
     if (wallActive()) {
         const list = $('#exhibit-list');
+        const currentFloor = floor();
+        if (!currentFloor || currentFloor.wallsInvalid) {
+            list.innerHTML = `<p class="error" role="status">${esc(t(currentFloor ? 'invalidWalls' : 'noFloor'))}</p>`;
+            return;
+        }
         const focused = document.activeElement?.dataset.wallSidebar;
         list.innerHTML = walls().map(wall => `<button type="button" class="wall-list-item quiet" data-wall-sidebar="${esc(wall.id)}"
             aria-pressed="${wall.id === wallEditor.selected}" ${wallEditor.draft ? 'disabled' : ''}>${esc(wall.name)}</button>`).join('') ||
@@ -989,7 +1003,7 @@ function linkHTML(link, source = null) {
 }
 
 function renderInspector({ origin = 'other', focusSelection = false, replaceSelection = false } = {}) {
-    const visible = Boolean(exhibit() || edit && (creationOpen || editConflict?.open || wallEditing));
+    const visible = hasInspector();
     document.body.classList.toggle('inspector-hidden', !visible);
     $('#inspector').inert = !visible || Boolean(editSave?.saving);
     $('#inspector').setAttribute('aria-hidden', String(!visible));
@@ -1025,7 +1039,7 @@ function renderInspectorContent() {
     noteEditor = null;
     if (edit) {
         if (wallEditing && !editConflict?.open) {
-            wallEditor.panel($('#inspector'), floor());
+            wallEditor.panel($('#inspector'));
             wallEditor.draw();
         } else renderEditInspector();
         return;
@@ -1656,7 +1670,7 @@ function acceptSnapshot(value) {
 }
 
 function renderMobile() {
-    const detail = Boolean(exhibit() || edit && (creationOpen || editConflict?.open || wallEditing));
+    const detail = hasInspector();
     const focused = document.activeElement?.closest('#mobile-nav [data-action]')?.dataset.action;
     $('#mobile-nav').innerHTML = [['list', 'list'], ['map', 'map'], ['detail', 'panel-right']].map(([key, name]) => {
         const label = key === 'detail' && isContentBatch() ? selectionCount('selectionCount') : t(key === 'list' ? 'exhibits' : key);
@@ -2582,8 +2596,17 @@ async function saveExit({ origin = 'other' } = {}) {
     }
     if (!validEditorFields()) return;
     if (!edit.changes().length) { cancelEdit(); return; }
-    if (origin === 'inspector' && !wallActive()) await select(null, 0, false, false, origin);
-    editSave = { signing: true, signature: editSave?.signature || rememberedSignature(), saving: false, error: null, requestId: editSave?.requestId || uid() };
+    let hiddenWallDraft;
+    if (origin === 'inspector') {
+        if (!wallActive()) await select(null, 0, false, false, origin);
+        else if (wallEditor.draft) {
+            // Keep an unfinished path available if the user cancels signing.
+            hiddenWallDraft = wallEditor.draft.id;
+            wallEditor.cancelGesture();
+        } else wallEditor.select(null);
+    }
+    editSave = { signing: true, signature: editSave?.signature || rememberedSignature(), saving: false, error: null, requestId: editSave?.requestId || uid(), hiddenWallDraft };
+    if (hiddenWallDraft) renderInspector({ origin });
     persistEdit();
     renderEditBar();
     $('#edit-signature').focus();
@@ -2710,6 +2733,7 @@ function cancelEditSignature() {
     persistEdit();
     $('#sidebar').inert = false;
     $('#inspector').inert = false;
+    if (save.hiddenWallDraft) renderInspector();
     renderEditBar();
     syncEditTools();
     if (save.saving) reconcileCancelledSave(edit, save.requestId);
@@ -2927,7 +2951,6 @@ const actions = {
     'wallEditor:off': () => switchWallEditor(false),
     newWall: () => {
         if (!wallActive() || !floor() || floor().wallsInvalid || editSave?.saving) return;
-        setView('detail');
         wallEditor.command('new');
     },
     'wallTool:wall': () => selectWallTool('wall'),
@@ -3159,8 +3182,13 @@ document.addEventListener('keydown', async event => {
     if (event.key === 'Escape') {
         if (map?.cancelTransform()) { event.preventDefault(); return; }
         if (editSave?.signing) { event.preventDefault(); cancelEditSignature(); return; }
-        if (wallActive() && !typing && wallEditor.cancelGesture()) { event.preventDefault(); return; }
-        if (wallActive() && (wallEditor.draft || wallEditor.drawing) && !typing) { event.preventDefault(); wallEditor.command('cancel'); return; }
+        if (wallActive() && !typing && !editConflict?.open) {
+            event.preventDefault();
+            if (wallEditor.cancelGesture()) return;
+            if (wallEditor.draft || wallEditor.drawing) wallEditor.command('cancel');
+            else wallEditor.select(null);
+            return;
+        }
         if (creationOpen) { event.preventDefault(); cancelCreation(); return; }
         if (editConflict?.open) { event.preventDefault(); actions.cancelConflict(); return; }
         if (edit && gizmo) { event.preventDefault(); gizmo = ''; syncEditTools(); renderMapUI(); return; }

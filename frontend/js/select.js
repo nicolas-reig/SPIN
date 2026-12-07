@@ -5,6 +5,7 @@ import { hardwareThumbnail, observeHardwareThumbnails, rankHardwareChoices } fro
 let active = null;
 let activePopover = null;
 let serial = 0;
+const popoverActions = 'button:not(:disabled), a.menu-action[href]';
 
 function close(refocus = false) {
     if (!active) return;
@@ -79,7 +80,7 @@ function openPopover(details) {
     summary.setAttribute('aria-controls', menu.id);
     activePopover = { details, summary, menu, placeholder, style,
         stopPreviews: library === undefined ? null : observeHardwareThumbnails(menu) };
-    menu.querySelector('button:not(:disabled), input, select + button')?.focus();
+    menu.querySelector(`${popoverActions}, input, select + button`)?.focus();
 }
 
 function enhance(select) {
@@ -216,14 +217,14 @@ export function installSelects() {
         if (activePopover && !activePopover.menu.contains(event.target) && !activePopover.summary.contains(event.target) && !active?.menu.contains(event.target)) closePopover();
     });
     document.addEventListener('click', event => {
-        const item = event.target.closest('button[data-action], button[data-add-hardware], button[data-duplicate-exhibit], button[data-trash-exhibit], button[data-remove-instance], button[data-duplicate-instance], button[data-correct], button[data-delete-note], button[data-delete-link], button[data-edit-link]');
-        if (item && activePopover?.menu.contains(item)) closePopover();
+        const item = event.target.closest('button[data-action], button[data-add-hardware], button[data-duplicate-exhibit], button[data-trash-exhibit], button[data-remove-instance], button[data-duplicate-instance], button[data-correct], button[data-delete-note], button[data-delete-link], button[data-edit-link], a.menu-action[href]');
+        if (item && activePopover?.menu.contains(item)) closePopover(item.matches('a'));
     });
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && (active || activePopover)) {
             event.preventDefault(); event.stopPropagation(); closeMenus(true);
         } else if (activePopover?.menu.contains(event.target) && !event.target.matches('input, select, textarea, [role=combobox]') && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-            const items = [...activePopover.menu.querySelectorAll('button:not(:disabled)')];
+            const items = [...activePopover.menu.querySelectorAll(popoverActions)];
             const index = items.indexOf(document.activeElement);
             const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
             event.preventDefault(); items[next]?.focus();

@@ -80,7 +80,8 @@ summary {
     -webkit-tap-highlight-color: transparent;
 }
 
-button {
+button,
+a.menu-action {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -133,6 +134,11 @@ button.active {
 a {
     color: var(--link);
     text-underline-offset: 3px;
+}
+
+a.menu-action {
+    color: inherit;
+    text-decoration: none;
 }
 
 :focus-visible {
@@ -463,7 +469,8 @@ summary {
     margin-bottom: 8px;
 }
 
-.popover>button {
+.popover > button,
+.popover > a.menu-action {
     width: 100%;
     justify-content: flex-start;
 }
@@ -2421,7 +2428,7 @@ html[data-color-mode]:not([data-color-mode=default]) {
     }
 }
 
-.popover > button, .status-choice, .selection-menu button {
+.popover > button, .popover > a.menu-action, .status-choice, .selection-menu button {
     box-shadow: none;
     outline-offset: -3px;
 }
@@ -2843,13 +2850,15 @@ button.edit-session-label {
     overflow-y: auto;
 }
 
-.popover > button {
+.popover > button,
+.popover > a.menu-action {
     background: transparent;
     text-align: left;
     overflow-wrap: anywhere;
 }
 
-.popover > button:hover {
+.popover > button:hover,
+.popover > a.menu-action:hover {
     background: #edf0f4;
 }
 .popover > button.danger:hover {

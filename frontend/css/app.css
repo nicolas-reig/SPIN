@@ -2754,6 +2754,10 @@ button.edit-session-label {
     justify-content: flex-start;
 }
 
+button.editor-switch:hover {
+    background: transparent;
+}
+
 .edit-history {
     display: flex;
     gap: 2px;
@@ -3683,13 +3687,6 @@ body.editing .exhibit-entry.active .icon-button.danger {
     }
 }
 
-.inspector-header .app-menu {
-    position: relative;
-    flex: none;
-}
-.inspector-header .app-menu .popover {
-    inset: calc(100% + 6px) 0 auto auto;
-}
 body.wall-editing {
     --edit-accent: #565f69;
 }

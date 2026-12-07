@@ -250,7 +250,7 @@ function renderSelectionInspector(hardware) {
     const title = hardware ? selectionCount('hardwareComponentsSelected', hardwareSelection.length) :
         selectionCount('exhibitsSelected', records.length);
     const problem = hardware ? '' : joinProblem(records);
-    $('#inspector').innerHTML = `${selectionHeader(records, title, appMenu())}<div class="panel-content selection-panel" id="structure-panel">
+    $('#inspector').innerHTML = `${selectionHeader(records, title)}<div class="panel-content selection-panel" id="structure-panel">
         <form id="structure-form" novalidate>${selectionFields()}<div class="error" id="structure-error" role="alert" hidden></div></form></div>
         <div class="inspector-footer selection-footer"><div class="error" id="join-error" role="alert" ${problem ? '' : 'hidden'}>${esc(problem ? t(problem) : '')}</div>
         <div class="selection-actions">${button('cancel', 'cancelJoin', 'quiet')}${hardware ? '' : button('joinTogether', 'joinExhibits', 'primary', `${problem ? 'disabled' : ''} ${editHelp('joinHint')}`)}</div></div>`;
@@ -520,8 +520,9 @@ function appMenu() {
         <div class="popover app-menu-popover">
             <a class="menu-action" href="https://github.com/nicolas-reig/SPIN/issues/new" target="_blank" rel="noopener noreferrer">${icon('user-round-arrow-up-right')}<span>${esc(t('contact'))}</span></a>
             ${menuButton('settings', 'settings', 'sliders-horizontal')}
-            ${edit ? wallEditing ? menuButton('editStructure', 'wallEditor:off', 'pencil-line') :
-                menuButton('wallEditor', 'wallEditor:on', 'pencil-line', creation || editConflict ? 'disabled' : '') :
+            ${edit ? menuButton(wallEditing ? 'exhibitEditor' : 'wallEditor',
+                wallEditing ? 'wallEditor:off' : 'wallEditor:on', wallEditing ? 'boxes' : 'brick-wall',
+                creation || editConflict ? 'disabled' : '') :
                 menuButton('editStructure', 'enterEdit', 'pencil-line')}
         </div>
     </details>`;
@@ -534,9 +535,10 @@ function renderSidebar() {
         ['', t('allFloors')], ...data().floors.map(f => [f.id, f.names[lang()]]),
         ['unplaced', t('unplacedShort')]
     ];
-    $('#sidebar').setAttribute('aria-label', t(wallActive() ? 'wallsOnFloor' : 'exhibits'));
+    const heading = edit ? 'editingShort' : 'exhibits';
+    $('#sidebar').setAttribute('aria-label', t(heading));
     $('#sidebar').innerHTML = `
-        <div class="sidebar-title row between"><h2>${esc(t('exhibits'))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '') :
+        <div class="sidebar-title row between"><h2>${esc(t(heading))}</h2>${wallActive() ? iconButton('newWall', 'newWall', 'plus', wallEditor.draft || floor()?.wallsInvalid || !floor() || walls().length >= 100 ? 'disabled' : '') :
             edit ? iconButton('newExhibit', 'newExhibit', 'plus') : ''}</div>
         <div class="search-row">
             <div class="searchbox">
@@ -571,7 +573,6 @@ function renderSidebar() {
                 ${appMenu()}
             </div>
         </div>`;
-    if (wallActive()) $('#sidebar h2').textContent = t('wallEditor');
     $('#search').addEventListener('input', e => {
         query = e.target.value;
         renderList();
@@ -680,7 +681,7 @@ function renderList() {
         const members = group.records.map(row).join('');
         if (!group.key) return members;
         return `<details class="exhibit-group" data-exhibit-group="${esc(group.key)}" ${exhibitGroupState.isOpen(group.key) ? 'open' : ''}>
-            <summary data-group-toggle data-disclosure="true">${icon('chevron-right', 'disclosure-icon')}<span class="exhibit-group-label">${esc(group.name)}</span><span class="exhibit-group-count">${group.records.length}</span></summary>
+            <summary data-group-toggle data-disclosure="true" ${editHelp('multiSelectSectionHint')}>${icon('chevron-right', 'disclosure-icon')}<span class="exhibit-group-label">${esc(group.name)}</span><span class="exhibit-group-count">${group.records.length}</span></summary>
             <div class="exhibit-group-members">${members}</div></details>`;
     }).join('') : `<p class="empty">${esc(t('noResults'))}</p>`;
     if (focused && document.activeElement === document.body) {
@@ -733,7 +734,7 @@ function renderTransformToolbar() {
     if (wallActive()) {
         toolbar.hidden = !floor() || Boolean(floor().wallsInvalid);
         toolbar.setAttribute('aria-label', t('wallTools'));
-        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'brick-wall'], ['door', 'doorTool', 'door-closed']].map(([tool, label, name]) =>
+        toolbar.innerHTML = `<div class="transform-tools">${[['wall', 'wallTool', 'wall-tool'], ['door', 'doorTool', 'door-closed']].map(([tool, label, name]) =>
             iconButton(label, 'wallTool:' + tool, name, `aria-pressed="${wallEditor.tool === tool}"`)).join('')}</div>`;
         toolbar.querySelectorAll('button').forEach(control => control.addEventListener('pointerdown', event => {
             // Committing a focused wall field rebuilds the toolbar. Keep the button
@@ -816,7 +817,7 @@ async function updateMap(reset = false) {
     updateTransformFields(null, { groupsOnly: true });
 }
 
-async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other') {
+async function select(id, instanceIndex = 0, extend = false, hardware = false, origin = 'other', sectionIds = null) {
     if (!snapshot || editSave?.saving) return;
     const clicked = data().exhibits.find(record => record.id === id);
     if (wallActive() || extend && !clicked) return;
@@ -846,7 +847,8 @@ async function select(id, instanceIndex = 0, extend = false, hardware = false, o
     } else if (extend) {
         hardwareSelection = [];
         const selection = selectionIds();
-        if (selection.has(id)) selection.delete(id);
+        if (sectionIds) sectionIds.forEach(member => selection.add(member));
+        else if (selection.has(id)) selection.delete(id);
         else selection.add(id);
         selected = selection.has(selected) ? selected : [...selection][0] || null;
     } else {
@@ -1005,7 +1007,7 @@ function renderInspectorContent() {
     noteEditor = null;
     if (edit) {
         if (wallEditing && !editConflict?.open) {
-            wallEditor.panel($('#inspector'), appMenu(), floor());
+            wallEditor.panel($('#inspector'), floor());
             wallEditor.draw();
         } else renderEditInspector();
         return;
@@ -1626,7 +1628,10 @@ function renderEditBar() {
     const signing = Boolean(editSave?.signing);
     const dirty = Boolean(edit.changes().length || creation);
     el.classList.toggle('signing', signing);
-    const label = creation ? `<button type="button" class="quiet edit-session-label" data-action="resumeCreation" title="${esc(t('resumeCreation'))}">${esc(t('newExhibit'))}</button>` : `<span class="edit-session-label" ${editHelp('editDraftHint')}>${esc(t('editingShort'))}${dirty ? '<i aria-hidden="true"></i>' : ''}</span>`;
+    const label = creation ? `<button type="button" class="quiet edit-session-label" data-action="resumeCreation" title="${esc(t('resumeCreation'))}">${esc(t('newExhibit'))}</button>` :
+        `<button type="button" class="quiet edit-session-label editor-switch" data-action="wallEditor:${wallEditing ? 'off' : 'on'}"
+            aria-label="${esc(t(wallEditing ? 'switchToExhibitEditor' : 'switchToWallEditor'))}" ${editHelp('editDraftHint')}
+            ${editSave?.saving || editConflict ? 'disabled' : ''}>${esc(t(wallEditing ? 'wallEditor' : 'exhibitEditor'))}${dirty ? '<i aria-hidden="true"></i>' : ''}</button>`;
     el.innerHTML = `<div class="edit-session-heading">${label}
         <div class="edit-history">${iconButton('undo', 'undo', 'undo-2', !edit.undoStack.length || editSave?.saving ? 'disabled' : '', 'undoEditHint')}${iconButton('redo', 'redo', 'redo-2', !edit.redoStack.length || editSave?.saving ? 'disabled' : '', 'redoEditHint')}</div></div>
         ${signing ? `<label class="sr-only" for="edit-signature">${esc(t('signature'))}</label><input id="edit-signature" ${editHelp('editSignatureHint')} autocomplete="off" maxlength="120" placeholder="${esc(t('yourName'))}" value="${esc(editSave.signature)}" aria-describedby="edit-save-error">` : ''}
@@ -1744,7 +1749,7 @@ function renderEditInspector() {
     const record = exhibit();
     const name = creationOpen ? '' : displayName(record);
     const title = creationOpen ? esc(t('newExhibit')) : adaptiveExhibitName(name);
-    $('#inspector').innerHTML = `<div class="inspector-header edit-inspector-header"><div class="edit-exhibit-title"><h1 ${name ? `title="${esc(name)}" aria-label="${esc(name)}"` : ''}>${title}</h1>${record && !creationOpen ? iconButton('renameExhibit', 'renameExhibit', 'pencil-line', '', 'renameExhibitHint') : ''}</div>${creationOpen ? '' : `<div class="item-actions">${editorActions(record)}${appMenu()}</div>`}</div><div class="panel-content" id="structure-panel"><div id="structure-slot"></div></div>`;
+    $('#inspector').innerHTML = `<div class="inspector-header edit-inspector-header"><div class="edit-exhibit-title"><h1 ${name ? `title="${esc(name)}" aria-label="${esc(name)}"` : ''}>${title}</h1>${record && !creationOpen ? iconButton('renameExhibit', 'renameExhibit', 'pencil-line', '', 'renameExhibitHint') : ''}</div>${creationOpen ? '' : editorActions(record)}</div><div class="panel-content" id="structure-panel"><div id="structure-slot"></div></div>`;
     if (creationOpen) { renderCreation(); return; }
     if (!record) return;
     const hardware = data().assets.filter(asset => asset.kind === 'hardware');
@@ -2898,6 +2903,13 @@ document.addEventListener('click', async event => {
         event.preventDefault();
         if (editSave?.saving) return;
         const section = groupHeading.parentElement;
+        if (event.shiftKey) {
+            const ids = new Set([...section.querySelectorAll('[data-select]')].map(row => row.dataset.select));
+            const primary = data().exhibits.find(record => record.floorId === floorId && ids.has(record.id))?.id ?? ids.values().next().value;
+            exhibitGroupState.setOpen(section.dataset.exhibitGroup, true);
+            select(primary, 0, true, false, 'sidebar', ids);
+            return;
+        }
         section.open = !section.open;
         exhibitGroupState.setOpen(section.dataset.exhibitGroup, section.open);
         return;

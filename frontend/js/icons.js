@@ -6,7 +6,7 @@ const attribute = value => String(value).replace(/[&"<>]/g, character => ({
 
 // Lucide move/rotate and the supplied custom scale/transform SVGs.
 const customIcons = {
-    "brick-wall": [
+    "wall-tool": [
         ["rect", {"x": "3", "y": "5", "width": "18", "height": "14", "rx": "2"}],
         ["path", {"d": "M3 12h18M12 5v7m-4 0v7m8-7v7"}]
     ],

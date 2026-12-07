@@ -57,6 +57,52 @@ test('status menu opens after replacing an animated inspector', { timeout: 30000
     }
 });
 
+test('the explorer owns the app menu in both editors', { timeout: 30000 }, async () => {
+    const audit = { requests: [], blockedWrites: [], errors: [] };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await installTransport(context, installation.app, audit);
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${installation.fixture.home_floor}`);
+        const menu = page.locator('#sidebar .app-menu summary');
+        await menu.click();
+        await page.locator('[data-action="enterEdit"]').click();
+        const rows = page.locator('#exhibit-list [data-select]');
+        await rows.first().click();
+        assert.equal(await page.locator('#inspector .app-menu').count(), 0);
+        await rows.nth(1).click({ modifiers: ['Shift'] });
+        assert.equal(await page.locator('#inspector .selection-panel').count(), 1);
+        assert.equal(await page.locator('.app-menu').count(), 1);
+        const label = page.locator('#editbar .editor-switch');
+        assert.equal(await page.locator('#sidebar h2').textContent(), 'Edit mode');
+        assert.equal(await label.textContent(), 'Exhibit Editor');
+        await menu.click();
+        const toWalls = page.locator('.floating-popover [data-action="wallEditor:on"]');
+        assert.equal(await toWalls.textContent(), 'Wall Editor');
+        assert.equal(await toWalls.locator('.lucide-brick-wall').count(), 1);
+        await toWalls.click();
+        assert.equal(await page.locator('#inspector .wall-header').count(), 1);
+        assert.equal(await page.locator('.app-menu').count(), 1);
+        assert.equal(await label.textContent(), 'Wall Editor');
+        await menu.click();
+        const toExhibits = page.locator('.floating-popover [data-action="wallEditor:off"]');
+        assert.equal(await toExhibits.textContent(), 'Exhibit Editor');
+        assert.equal(await toExhibits.locator('.lucide-boxes').count(), 1);
+        await page.keyboard.press('Escape');
+        await label.click();
+        assert.equal(await label.textContent(), 'Exhibit Editor');
+        await page.locator('[data-language="de"]').click();
+        assert.equal(await page.locator('#sidebar h2').textContent(), 'Bearbeitungsmodus');
+        assert.equal(await label.textContent(), 'Exponat-Editor');
+        await label.click();
+        assert.equal(await label.textContent(), 'Wand-Editor');
+        assert.deepEqual(audit.errors, []);
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]

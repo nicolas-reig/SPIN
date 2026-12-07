@@ -93,5 +93,9 @@ Use the wall inspector to adjust thickness and height. Choose the closed-door to
 - **Browser and map.** [`frontend/js/app.js`](frontend/js/app.js) coordinates the list, map, inspector, and edit session. Three.js uses the same GLB geometry for the orthographic 2D map and perspective 3D view. The 2D map normally uses outlines and thickness shading. Hardware instances share library geometry and have their own local transforms within the exhibit's placement. Camera framing uses saved presets when available and fits the geometry otherwise.
 - **Refresh and saves.** A visible, idle tab checks for file changes about every 15 seconds. Reload after replacing a GLB to load the new geometry. PHP validates each save, serializes app writes for the installation, and checks revisions for conflicting changes. If a structural draft conflicts with a newer edit, the app lets you reconcile the changes before saving.
 
+## Contact
+
+Report bugs, suggest improvements, or ask questions in [SPIN’s GitHub Issues](https://github.com/nicolas-reig/SPIN/issues).
+
 ## Disclaimer
 Codex (GPT-6.1 Sol and GPT-6.2 Sol) was used extensively for code implementation and documentation. The concept, design decisions and human–computer interaction were defined independently of AI.

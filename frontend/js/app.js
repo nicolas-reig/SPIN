@@ -249,7 +249,7 @@ function renderSelectionInspector(hardware) {
     const title = hardware ? selectionCount('hardwareComponentsSelected', hardwareSelection.length) :
         selectionCount('exhibitsSelected', records.length);
     const problem = hardware ? '' : joinProblem(records);
-    $('#inspector').innerHTML = `${selectionHeader(records, title, appMenu())}<div class="panel-content selection-panel" id="structure-panel">
+    $('#inspector').innerHTML = `${selectionHeader(records, title)}<div class="panel-content selection-panel" id="structure-panel">
         <form id="structure-form" novalidate>${selectionFields()}<div class="error" id="structure-error" role="alert" hidden></div></form></div>
         <div class="inspector-footer selection-footer"><div class="error" id="join-error" role="alert" ${problem ? '' : 'hidden'}>${esc(problem ? t(problem) : '')}</div>
         <div class="selection-actions">${button('cancel', 'cancelJoin', 'quiet')}${hardware ? '' : button('joinTogether', 'joinExhibits', 'primary', `${problem ? 'disabled' : ''} ${editHelp('joinHint')}`)}</div></div>`;
@@ -1003,7 +1003,7 @@ function renderInspectorContent() {
     noteEditor = null;
     if (edit) {
         if (wallEditing && !editConflict?.open) {
-            wallEditor.panel($('#inspector'), appMenu(), floor());
+            wallEditor.panel($('#inspector'), floor());
             wallEditor.draw();
         } else renderEditInspector();
         return;
@@ -1684,7 +1684,7 @@ function renderEditInspector() {
     const record = exhibit();
     const name = creationOpen ? '' : displayName(record);
     const title = creationOpen ? esc(t('newExhibit')) : adaptiveExhibitName(name);
-    $('#inspector').innerHTML = `<div class="inspector-header edit-inspector-header"><div class="edit-exhibit-title"><h1 ${name ? `title="${esc(name)}" aria-label="${esc(name)}"` : ''}>${title}</h1>${record && !creationOpen ? iconButton('renameExhibit', 'renameExhibit', 'pencil-line', '', 'renameExhibitHint') : ''}</div>${creationOpen ? '' : `<div class="item-actions">${editorActions(record)}${appMenu()}</div>`}</div><div class="panel-content" id="structure-panel"><div id="structure-slot"></div></div>`;
+    $('#inspector').innerHTML = `<div class="inspector-header edit-inspector-header"><div class="edit-exhibit-title"><h1 ${name ? `title="${esc(name)}" aria-label="${esc(name)}"` : ''}>${title}</h1>${record && !creationOpen ? iconButton('renameExhibit', 'renameExhibit', 'pencil-line', '', 'renameExhibitHint') : ''}</div>${creationOpen ? '' : editorActions(record)}</div><div class="panel-content" id="structure-panel"><div id="structure-slot"></div></div>`;
     if (creationOpen) { renderCreation(); return; }
     if (!record) return;
     const hardware = data().assets.filter(asset => asset.kind === 'hardware');

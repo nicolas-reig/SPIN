@@ -49,12 +49,12 @@ export class WallEditor {
         this.render();
     }
 
-    panel(host, menu, floor) {
+    panel(host, floor) {
         const current = this.wall();
         const locked = !floor || Boolean(floor.wallsInvalid);
         const button = (key, command, disabled = false) =>
             `<button type="button" data-wall-command="${command}" ${disabled ? 'disabled' : ''}>${esc(t(key))}</button>`;
-        host.innerHTML = `<header class="inspector-header wall-header"><h1>${esc(t('wallEditor'))}</h1>${menu}</header>
+        host.innerHTML = `<header class="inspector-header wall-header"><h1>${esc(t('wallEditor'))}</h1></header>
             <div class="panel-content wall-properties">
                 ${locked ? `<p class="error" role="status">${esc(t(floor ? 'invalidWalls' : 'noFloor'))}</p>` : `
                 <div class="field wall-select-field"><label for="wall-selected">${esc(t('wallsOnFloor'))}</label>

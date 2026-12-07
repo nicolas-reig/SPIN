@@ -216,7 +216,7 @@ async function uiStates() {
   await p.locator('.view-presets > summary').click();await frame(p,'edit-view-presets');
   await p.locator('[data-set-view="2D"]').click();await frame(p,'edit-view-captured');
   assert.equal(await p.locator('[data-reset-view="2D"]').isEnabled(),true);
-  await p.locator('[data-action=saveExit]').click();await frame(p,'edit-signature');
+  await p.locator('#editbar [data-action=saveExit]').click();await frame(p,'edit-signature');
   assert.equal(await p.locator('[data-action=confirmEditSave]').isDisabled(),true);
   await p.locator('[data-action=cancelEditSignature]').click();
   await p.locator('[data-action=renameExhibit]').click();await frame(p,'edit-rename-dialog');

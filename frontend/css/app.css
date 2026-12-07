@@ -3043,7 +3043,7 @@ body.editing .exhibit-entry.active .icon-button.danger {
 }
 :is(#structure-form, [data-snapshot-id="structure-form"]) > .exhibit-transform > summary { color: var(--accent); padding-top: 0; }
 .selection-transform > summary { margin-bottom: 12px; }
-.selection-footer {
+.selection-footer, .inspector-edit-actions {
     flex: none;
     padding: 18px var(--inspector-inset, 24px) 24px;
 }
@@ -3295,6 +3295,10 @@ body.editing .exhibit-entry.active .icon-button.danger {
     }
     body.editing .panel-content.selection-panel { padding-bottom: 16px; }
     .selection-footer { padding-bottom: calc(var(--editbar-height, 0px) + 38px); }
+    #inspector:has(.inspector-edit-actions:not([hidden])) :is(.panel-content, .selection-footer) {
+        padding-bottom: 16px;
+    }
+    .inspector-edit-actions { padding-bottom: calc(var(--editbar-height, 0px) + 38px); }
     body.editing #map-heading {
         top: 24px;
         max-height: calc(100% - var(--editbar-height, 0px) - 215px);
@@ -3754,6 +3758,14 @@ body.wall-editing {
 .wall-properties #door-radius { accent-color: var(--edit-accent); }
 .wall-properties .field {
     min-width: 0;
+}
+.inspector-edit-actions:not([hidden]) {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.inspector-edit-actions > [hidden] {
+    display: none;
 }
 .wall-dimensions {
     align-items: start;

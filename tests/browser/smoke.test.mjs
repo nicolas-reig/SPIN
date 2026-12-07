@@ -135,8 +135,12 @@ test('inspector cancel discards only the selection and inspector save enters glo
         assert.equal(await page.locator('#editbar [data-action="cancelEdit"]').textContent(), 'Cancel');
         await save.click();
         await page.locator('#edit-signature').waitFor();
+        assert.equal(await page.locator('#exhibit-list [aria-pressed=true]').count(), 0);
+        assert.equal(await page.locator('#inspector').getAttribute('aria-hidden'), 'true');
         assert.equal(await page.locator('#edit-signature').evaluate(input => input === document.activeElement), true);
         await page.locator('[data-action="cancelEditSignature"]').click();
+        await row(ids[0]).press('Enter');
+        assert.equal(await row(ids[0]).getAttribute('aria-label'), 'Edited exhibit 0');
         await page.locator('#editbar .editor-switch').click();
         await page.locator('[data-action="newWall"]').click();
         assert.equal(await cancel.isVisible(), true);

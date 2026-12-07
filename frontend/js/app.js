@@ -2454,7 +2454,7 @@ function restoreEdit() {
     announce(t('editsRestored'));
 }
 
-async function saveExit() {
+async function saveExit({ origin = 'other' } = {}) {
     if (!edit || editSave?.saving) return;
     if (wallActive()) wallEditor.adoptDraft();
     if (pendingJoinDrafts()) { announce(t('joinHasDrafts')); return; }
@@ -2469,6 +2469,7 @@ async function saveExit() {
     }
     if (!validEditorFields()) return;
     if (!edit.changes().length) { cancelEdit(); return; }
+    if (origin === 'inspector' && !wallActive()) await select(null, 0, false, false, origin);
     editSave = { signing: true, signature: editSave?.signature || rememberedSignature(), saving: false, error: null, requestId: editSave?.requestId || uid() };
     persistEdit();
     renderEditBar();
@@ -2991,7 +2992,7 @@ document.addEventListener('click', async event => {
         }
         const action = element.dataset.action;
         if (action?.startsWith('view:')) { setView(action.split(':')[1]); return; }
-        if (['newExhibit', 'editExhibit', 'undo', 'redo'].includes(action)) await actions[action]({ origin });
+        if (['newExhibit', 'editExhibit', 'undo', 'redo', 'saveExit'].includes(action)) await actions[action]({ origin });
         else if (actions[action]) await actions[action]();
     } catch (error) {
         announce(errorText(error));

@@ -1,0 +1,69 @@
+#panel-motion-tuner {
+    position: fixed;
+    z-index: 20;
+    inset-inline-start: 50%;
+    bottom: max(66px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 8px;
+    width: min(592px, calc(100vw - 24px));
+    max-height: calc(100dvh - 100px);
+    overflow: auto;
+    font-size: .8125rem;
+    pointer-events: none;
+}
+
+#panel-motion-tuner details {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--paper);
+    box-shadow: var(--shadow);
+    pointer-events: auto;
+}
+
+#panel-motion-tuner summary {
+    padding: 9px 12px;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+#panel-motion-tuner form {
+    display: grid;
+    gap: 9px;
+    padding: 0 12px 12px;
+}
+
+#panel-motion-tuner .spring-parameters {
+    display: grid;
+    gap: 3px;
+    padding-block-start: 5px;
+    border-block-start: 1px solid var(--line);
+}
+
+#panel-motion-tuner label {
+    display: grid;
+    grid-template-columns: 1fr auto;
+}
+
+#panel-motion-tuner input[type="range"] {
+    grid-column: 1 / -1;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+#panel-motion-tuner .spring-value { font-variant-numeric: tabular-nums; }
+#panel-motion-tuner .spring-actions { display: flex; gap: 6px; }
+#panel-motion-tuner button { min-height: 32px; padding: 5px 9px; background: var(--panel); font-size: inherit; }
+#panel-motion-tuner button[type="submit"] { background: var(--accent-soft); }
+#panel-motion-tuner button:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+#panel-motion-tuner p { margin: 0; color: var(--muted); }
+#panel-motion-tuner p:empty { display: none; }
+
+@media (max-width: 630px) {
+    #panel-motion-tuner {
+        grid-template-columns: minmax(0, 1fr);
+        width: min(292px, calc(100vw - 24px));
+    }
+}

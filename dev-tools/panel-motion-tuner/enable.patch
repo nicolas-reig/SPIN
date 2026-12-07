@@ -1,0 +1,230 @@
+--- a/frontend/js/app.js
++++ b/frontend/js/app.js
+@@ -50,6 +50,9 @@
+ const panelMotion = new PanelMotion($('#inspector'), $('#resizer'), $('#inspector-stack'), {
+     sidebar: $('#sidebar'), editbar: $('#editbar'), underlays: $('#inspector-underlays')
+ });
++if (new URLSearchParams(location.search).get('panel-motion') === '1') {
++    import('./panel-motion-tuner.js').then(({ installPanelMotionTuner }) => installPanelMotionTuner(panelMotion));
++}
+ const inspectorNavigation = new InspectorNavigation($('#inspector'));
+ const exhibitGroupState = new ExhibitGroupState();
+ let snapshot = null,
+--- a/frontend/js/panel-motion.js
++++ b/frontend/js/panel-motion.js
+@@ -1,10 +1,11 @@
+ import { SpringMotion } from './spring.js';
+ import { inspectorSnapshot } from './inspector-snapshot.js';
+
+-const sidebarTimeScale = 1.12;
+-const inspectorSpring = (elements, options) => new SpringMotion(elements, {
+-    stiffness: 299, damping: 24, timeScale: 1.15, ...options
++export const panelSpringDefaults = Object.freeze({
++    inspector: Object.freeze({ stiffness: 299, damping: 24, travel: 1, velocity: 0, timeScale: 1.15 }),
++    sidebar: Object.freeze({ stiffness: 574, damping: 30, offset: 0, velocity: 365, timeScale: 1.12 })
+ });
++const maxDuration = 16;
+
+ export const inspectorContext = (records, purpose = 'exhibit') => JSON.stringify([
+     purpose, records.map(record => record.id).sort((a, b) => a.localeCompare(b))
+@@ -26,9 +27,10 @@
+         this.displayed = false;
+         this.pending = false;
+         this.afterEntry = null;
++        this.springSettings = { ...panelSpringDefaults };
+         this.desktop = matchMedia('(min-width: 861px)');
+         this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
+-        this.right = inspectorSpring([inspector, resizer], {
++        this.right = this.inspectorSpring([inspector, resizer], {
+             name: 'inspector-spring',
+             onActivity: active => {
+                 inspector.classList.toggle('inspector-moving', active);
+@@ -41,13 +43,13 @@
+             }
+         });
+         this.left = new SpringMotion([sidebar, editbar].filter(Boolean), {
+-            stiffness: 574, damping: 30, timeScale: sidebarTimeScale, name: 'sidebar-spring'
++            maxDuration, ...this.springSettings.sidebar, name: 'sidebar-spring'
+         });
+         this.reduced.addEventListener('change', () => this.settle());
+         addEventListener('resize', () => {
+             if (this.context !== null) this.viewChanged();
+             else if (this.right.active) {
+-                if (this.desktop.matches && this.canAnimate) this.right.move(this.distance);
++                if (this.desktop.matches && this.canAnimate) this.right.move(this.distance, undefined, this.springSettings.inspector);
+                 else this.right.cancel(this.distance);
+             }
+         });
+@@ -62,18 +64,42 @@
+     }
+
+     get distance() {
+-        return (this.inspector.offsetWidth || innerWidth) + 40;
++        return ((this.inspector.offsetWidth || innerWidth) + 40) * this.springSettings.inspector.travel;
+     }
+
+     get canAnimate() {
+         return !this.reduced.matches && !document.hidden && typeof this.inspector.animate === 'function';
+     }
+
++    inspectorSpring(elements, options, parameters = this.springSettings.inspector) {
++        return new SpringMotion(elements, { maxDuration, ...parameters, ...options });
++    }
++
+     enter({ fresh = false } = {}) {
+         if (!this.canAnimate) { this.settle(); return; }
++        const settings = this.springSettings.inspector;
+         const current = this.right.state();
+-        const initial = !fresh && this.right.active && current.position > 1 ? current : { position: this.distance, velocity: 0 };
+-        this.right.move(0, initial);
++        const initial = !fresh && this.right.active && current.position > 1 ? current : {
++            position: this.distance, velocity: -settings.velocity / settings.timeScale
++        };
++        this.right.move(0, initial, settings);
++    }
++
++    nudgeSidebar() {
++        const settings = this.springSettings.sidebar;
++        this.left.move(0, { position: settings.offset, velocity: settings.velocity / settings.timeScale }, settings);
++    }
++
++    replay(group) {
++        if (!this.canAnimate) return 'unavailable';
++        if (group === 'sidebar') {
++            if (!this.sidebar?.getClientRects().length) return 'showSidebar';
++            this.nudgeSidebar();
++        } else {
++            if (this.context === null) return 'selectExhibit';
++            if (!this.displayed || !this.inspector.getClientRects().length) return 'showInspector';
++            this.enter({ fresh: true });
++        }
+     }
+
+     transition(context, exhibits, { replace = false } = {}) {
+@@ -155,7 +181,7 @@
+         // A rapid next selection continues the partially arrived previous panel
+         // underneath the new one, instead of teleporting its content into place.
+         if (this.right.active) {
+-            const continuation = inspectorSpring([snapshot.node], { name: 'inspector-underlay-spring' });
++            const continuation = this.inspectorSpring([snapshot.node], { name: 'inspector-underlay-spring' }, this.right.parameters);
+             if (transition === 'replace') snapshot.arrival = continuation;
+             else snapshot.motion = continuation;
+             continuation.move(0, this.right.state());
+@@ -220,7 +246,7 @@
+         if (context === null) {
+             this.clearSnapshots();
+             if (wasOpen) {
+-                if (this.displayed && this.desktop.matches && this.canAnimate) this.right.move(this.distance);
++                if (this.displayed && this.desktop.matches && this.canAnimate) this.right.move(this.distance, undefined, this.springSettings.inspector);
+                 else this.right.cancel(this.distance);
+             }
+             this.displayed = false;
+@@ -240,13 +266,13 @@
+                     this.right.cancel(0);
+                     this.removalInert ??= this.inspector.inert; this.inspector.inert = true;
+                     const outgoing = this.preparedSnapshot, initial = outgoing.motion?.state() || { position: 0, velocity: 0 };
+-                    outgoing.motion ??= inspectorSpring([outgoing.node], { name: 'inspector-underlay-spring' });
++                    outgoing.motion ??= this.inspectorSpring([outgoing.node], { name: 'inspector-underlay-spring' });
+                     outgoing.motion.onRest = () => this.removeSnapshot(outgoing);
+-                    outgoing.motion.move(this.distance, initial);
++                    outgoing.motion.move(this.distance, initial, this.springSettings.inspector);
+                 } else if (transition === 'replace') {
+                     const outgoing = this.preparedSnapshot;
+                     if (outgoing) {
+-                        outgoing.motion = inspectorSpring([outgoing.surface], {
++                        outgoing.motion = this.inspectorSpring([outgoing.surface], {
+                             name: 'inspector-retract-spring', onRest: () => this.removeSnapshot(outgoing)
+                         });
+                         outgoing.motion.move(this.distance, { position: 0, velocity: 0 });
+@@ -254,9 +280,7 @@
+                     this.enter({ fresh: true });
+                 } else if (transition === 'enter') this.enter({ fresh: exhibits.length > 1 });
+             }
+-            if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
+-                this.left.move(0, { position: 0, velocity: 365 / sidebarTimeScale });
+-            }
++            if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) this.nudgeSidebar();
+             this.displayed = true;
+             this.pending = false;
+             this.visibleContext = context;
+--- a/frontend/js/spring.js
++++ b/frontend/js/spring.js
+@@ -1,11 +1,10 @@
+ export class SpringMotion {
+-    constructor(elements, { stiffness, damping, name, timeScale = 1, onActivity = () => {}, onRest = () => {}, frame = position => ({ transform: `translateX(${position}px)`, opacity: 1 }) }) {
++    constructor(elements, { stiffness, damping, name, timeScale = 1, maxDuration = 1.2,
++        onActivity = () => {}, onRest = () => {}, frame = position => ({ transform: `translateX(${position}px)`, opacity: 1 }) }) {
+         this.elements = elements;
+-        this.stiffness = stiffness;
+-        this.decay = damping / 2;
+-        this.frequency = Math.sqrt(stiffness - this.decay ** 2);
++        this.setParameters({ stiffness, damping, timeScale });
+         this.name = name;
+-        this.timeScale = timeScale;
++        this.maxDuration = maxDuration;
+         this.onActivity = onActivity;
+         this.onRest = onRest;
+         this.frame = frame;
+@@ -18,19 +17,34 @@
+         return this.animations.length > 0;
+     }
+
++    setParameters({ stiffness, damping, timeScale }) {
++        this.parameters = { stiffness, damping, timeScale };
++        this.timeScale = timeScale;
++        this.decay = damping / 2;
++        this.frequencySquared = stiffness - this.decay ** 2;
++    }
++
+     sample(time) {
+         if (!this.curve) return { position: this.position, velocity: 0 };
+         const { displacement, velocity, target } = this.curve;
+-        const a = displacement;
+-        const b = (velocity + this.decay * a) / this.frequency;
+-        const elapsed = time / this.timeScale;
+-        const angle = this.frequency * elapsed;
+-        const wave = a * Math.cos(angle) + b * Math.sin(angle);
+-        const decay = Math.exp(-this.decay * elapsed);
+-        return {
+-            position: target + decay * wave,
+-            velocity: decay * (this.frequency * (b * Math.cos(angle) - a * Math.sin(angle)) - this.decay * wave) / this.timeScale
+-        };
++        const t = time / this.timeScale;
++        const linear = velocity + this.decay * displacement;
++        const frequency = Math.sqrt(Math.abs(this.frequencySquared));
++        if (this.frequencySquared < -1e-8) {
++            const slow = -this.decay + frequency, fast = -this.decay - frequency;
++            const a = (displacement + linear / frequency) / 2;
++            const b = displacement - a;
++            const x = a * Math.exp(slow * t), y = b * Math.exp(fast * t);
++            return { position: target + x + y, velocity: (slow * x + fast * y) / this.timeScale };
++        }
++        const decay = Math.exp(-this.decay * t);
++        let wave = displacement + linear * t, derivative = linear;
++        if (this.frequencySquared > 1e-8) {
++            const angle = frequency * t;
++            wave = displacement * Math.cos(angle) + linear / frequency * Math.sin(angle);
++            derivative = linear * Math.cos(angle) - displacement * frequency * Math.sin(angle);
++        }
++        return { position: target + decay * wave, velocity: decay * (derivative - this.decay * wave) / this.timeScale };
+     }
+
+     state() {
+@@ -39,13 +53,14 @@
+         return this.sample(time);
+     }
+
+-    move(target, initial = this.state()) {
++    move(target, initial = this.state(), parameters) {
+         this.cancel(initial.position);
++        if (parameters) this.setParameters(parameters);
+         this.curve = { displacement: initial.position - target, velocity: initial.velocity * this.timeScale, target };
+         const frames = [];
+         let time = 0;
+-        // Sample and settle on the spring's original timeline, then scale playback time.
+-        for (let step = 0; step <= 144; step++) {
++        // Sample the exact damped spring; transforms then run through Web Animations.
++        for (let step = 0; step <= this.maxDuration * 120; step++) {
+             const elapsed = step / 120;
+             time = elapsed * this.timeScale;
+             const state = this.sample(time);

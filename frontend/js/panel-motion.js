@@ -1,9 +1,9 @@
 import { SpringMotion } from './spring.js';
 import { inspectorSnapshot } from './inspector-snapshot.js';
 
-const panelTimeScale = 1.3;
+const sidebarTimeScale = 1.12;
 const inspectorSpring = (elements, options) => new SpringMotion(elements, {
-    stiffness: 280, damping: 25, timeScale: panelTimeScale, ...options
+    stiffness: 299, damping: 24, timeScale: 1.15, ...options
 });
 
 export const inspectorContext = (records, purpose = 'exhibit') => JSON.stringify([
@@ -41,7 +41,7 @@ export class PanelMotion {
             }
         });
         this.left = new SpringMotion([sidebar, editbar].filter(Boolean), {
-            stiffness: 480, damping: 30, timeScale: panelTimeScale, name: 'sidebar-spring'
+            stiffness: 574, damping: 30, timeScale: sidebarTimeScale, name: 'sidebar-spring'
         });
         this.reduced.addEventListener('change', () => this.settle());
         addEventListener('resize', () => {
@@ -255,7 +255,7 @@ export class PanelMotion {
                 } else if (transition === 'enter') this.enter({ fresh: exhibits.length > 1 });
             }
             if (changed && origin === 'sidebar' && animateSidebar && this.canAnimate && this.sidebar?.getClientRects().length && !this.left.active) {
-                this.left.move(0, { position: 0, velocity: 230 / panelTimeScale });
+                this.left.move(0, { position: 0, velocity: 365 / sidebarTimeScale });
             }
             this.displayed = true;
             this.pending = false;

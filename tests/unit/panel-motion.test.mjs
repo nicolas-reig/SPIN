@@ -64,26 +64,24 @@ test('inspector identity ignores component, field and name changes and changes o
     assert.notEqual(inspectorContext([a], 'create'), key);
 });
 
-test('panel springs take 30% longer along the original paths and keep the sidebar trigger', () => {
+test('panel springs use the chosen curves and playback times and keep the sidebar trigger', () => {
     const { inspector, resizer, sidebar, editbar, motion, update } = setup();
     update(['A'], { origin: 'sidebar' }); assert.equal(inspector.calls.length, 1); assert.equal(resizer.calls.length, 1);
     assert.equal(inspector.calls[0].id, 'inspector-spring');
-    assert.equal(motion.right.stiffness, 280); assert.equal(motion.right.decay, 12.5);
-    assert.equal(motion.left.stiffness, 480); assert.equal(motion.left.decay, 15);
     assert.equal(sidebar.calls[0].id, 'sidebar-spring'); assert.equal(editbar.calls.length, 1);
-    for (const [spring, element, position, velocity, damping] of [
-        [motion.right, inspector, motion.distance, 0, 25],
-        [motion.left, sidebar, 0, 230, 30]
+    for (const [spring, element, position, velocity, stiffness, damping, timeScale] of [
+        [motion.right, inspector, inspector.offsetWidth + 40, 0, 299, 24, 1.15],
+        [motion.left, sidebar, 0, 365, 574, 30, 1.12]
     ]) {
         const reference = new Element();
-        const original = new SpringMotion([reference], { stiffness: spring.stiffness, damping, name: 'original' });
+        const original = new SpringMotion([reference], { stiffness, damping, name: 'unscaled' });
         original.move(0, { position, velocity });
         const slower = element.calls[0], baseline = reference.calls[0];
-        assert.ok(Math.abs(slower.options.duration - baseline.options.duration * 1.3) < 1e-9);
+        assert.ok(Math.abs(slower.options.duration - baseline.options.duration * timeScale) < 1e-9);
         for (const time of [0, .08, .25, .6]) {
-            const a = original.sample(time), b = spring.sample(time * 1.3);
+            const a = original.sample(time), b = spring.sample(time * timeScale);
             assert.ok(Math.abs(a.position - b.position) < 1e-9);
-            assert.ok(Math.abs(a.velocity / 1.3 - b.velocity) < 1e-9);
+            assert.ok(Math.abs(a.velocity / timeScale - b.velocity) < 1e-9);
         }
     }
     motion.settle();

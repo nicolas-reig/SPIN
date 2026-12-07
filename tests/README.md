@@ -24,10 +24,10 @@ Run the browser smoke tests with Chromium.
 ```sh
 cd tests
 npm ci
-npx playwright install chromium
+npx playwright install --only-shell chromium
 npm run test:browser
 ```
 
-The smoke tests use generated floor models and exercise desktop and mobile. Screenshots and request logs go to `tests/artifacts/browser/`. For optional screenshot comparisons and browser profiling, see [visual/README.md](visual/README.md).
+The smoke tests use generated floor models and exercise desktop and mobile. The test runner exits after tests and cleanup hooks finish, even if a browser handle is still open. Screenshots and request logs go to `tests/artifacts/browser/`. For optional screenshot comparisons and browser profiling, see [visual/README.md](visual/README.md).
 
 GitHub runs these checks on pull requests, pushes to `main`, and merge queue entries. The `CI / required` check reports their combined result. Dependabot uses the pinned test dependencies in this folder.

@@ -51,14 +51,17 @@ before(async () => {
 }, { timeout: 20000 });
 
 after(async () => {
-    await browser?.close();
-    if (php?.pid && php.exitCode === null && php.signalCode === null) {
-        const stopped = once(php, 'exit');
-        php.kill();
-        await stopped;
+    try {
+        await browser?.close();
+    } finally {
+        if (php?.pid && php.exitCode === null && php.signalCode === null) {
+            const stopped = once(php, 'exit');
+            php.kill();
+            await stopped;
+        }
+        await installation?.cleanup();
     }
-    await installation?.cleanup();
-});
+}, { timeout: 45_000 });
 
 test('each added exhibit slides in once the service inspector is stacked', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });

@@ -38,7 +38,7 @@ import { InspectorNavigation } from './inspector-navigation.js';
 import { installNumberDrag, updateNumberFills } from './number-drag.js';
 import { rememberedSignature, rememberSignature } from './signature.js';
 import { exhibitGroup, groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
-import { adaptiveExhibitName, installAdaptiveExhibitNames } from './exhibit-label.js';
+import { adaptiveExhibitName, exhibitNameWithAction, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
 import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
 let noteEditor = null;
@@ -685,9 +685,11 @@ function renderList() {
         const visible = available.filter(wall => wall.name.toLocaleLowerCase(lang()).includes(query));
         list.innerHTML = visible.map(wall => {
             const active = wall.id === wallEditor.selected;
+            const name = active ? exhibitNameWithAction(wall.name, wallAction('renameWall', wall.name)) : esc(wall.name);
             return `<div class="exhibit-entry ${active ? 'active' : ''}" data-wall-entry="${esc(wall.id)}">
-                <button type="button" class="exhibit-row" data-wall-sidebar="${esc(wall.id)}" aria-pressed="${active}" ${wallEditor.draft ? 'disabled' : ''}><span class="exhibit-name">${esc(wall.name)}</span></button>
-                ${active ? `<div class="item-actions exhibit-actions">${wallAction('renameWall', wall.name)}${wallAction('removeWall', wall.name)}</div>` : ''}
+                <button type="button" class="exhibit-row" data-wall-sidebar="${esc(wall.id)}" aria-label="${esc(wall.name)}" aria-pressed="${active}" ${wallEditor.draft ? 'disabled' : ''}></button>
+                <span class="exhibit-label"><span class="exhibit-name exhibit-title-line" ${active ? '' : 'aria-hidden="true"'}>${name}</span></span>
+                ${active ? `<div class="item-actions exhibit-actions">${wallAction('removeWall', wall.name)}</div>` : ''}
             </div>`;
         }).join('') || `<p class="empty" role="status">${esc(t(query ? 'noResults' : 'noWalls'))}</p>`;
         if (focused && document.activeElement === document.body) {

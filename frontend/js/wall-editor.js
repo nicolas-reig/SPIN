@@ -11,7 +11,7 @@ const doorBrushRadius = 18;
 export function wallAction(action, wallName = '') {
     const rename = action === 'renameWall';
     const label = wallName ? t(action) + ': ' + wallName : t(action);
-    const style = rename ? '' : ' danger';
+    const style = rename ? (wallName ? ' exhibit-rename' : '') : ' danger';
     return `<button type="button" class="icon-button${style}" data-action="${action}" aria-label="${esc(label)}" ${editHelp(action)}>${icon(rename ? 'pencil-line' : 'trash')}</button>`;
 }
 

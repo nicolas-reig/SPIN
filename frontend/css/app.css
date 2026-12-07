@@ -3721,13 +3721,6 @@ body.wall-editing {
 .wall-editing #sidebar .sidebar-footer {
     margin-top: auto;
 }
-body.editing [data-wall-entry] .exhibit-row {
-    position: static;
-    height: auto;
-    min-height: 48px;
-    padding: 8px 0 8px var(--sidebar-label-inset);
-    text-align: left;
-}
 .wall-editing #map-canvas canvas:not([data-camera-dragging]) {
     cursor: crosshair;
 }

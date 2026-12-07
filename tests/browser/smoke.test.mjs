@@ -232,7 +232,7 @@ test('wall editor searches larger lists and stages dimension and removal changes
         const activeEntry = page.locator('[data-wall-entry].active');
         await page.locator('#sidebar h2').hover();
         const background = await activeEntry.evaluate(element => getComputedStyle(element).backgroundColor);
-        await row.hover();
+        await row.hover({ position: { x: 24, y: 24 } });
         assert.equal(await activeEntry.evaluate(element => getComputedStyle(element).backgroundColor), background);
 
         const inspector = page.locator('#inspector');
@@ -336,14 +336,21 @@ for (const [name, viewport] of [
             await drawPoint(.67);
             assert.equal(await anchors.count(), 2);
             if (mobile) await list.tap();
-            assert.equal(await walls.first().textContent(), 'Gallery partition');
-            await walls.first().click();
+            assert.equal(await walls.first().getAttribute('aria-label'), 'Gallery partition');
+            const selectedWall = page.locator('[data-wall-entry].active');
+            const lastWord = await selectedWall.locator('.exhibit-name-end > span').boundingBox();
+            const pencil = await selectedWall.getByRole('button', { name: 'Rename wall: Gallery partition' }).boundingBox();
+            const trash = await selectedWall.getByRole('button', { name: 'Remove wall: Gallery partition' }).boundingBox();
+            assert.ok(lastWord && pencil && trash);
+            assert.ok(Math.abs(pencil.x - lastWord.x - lastWord.width) < 5, 'The pencil follows the wall name');
+            assert.ok(trash.x > pencil.x + pencil.width, 'The trash button sits to the right of the pencil');
+            await walls.first().click({ position: { x: 24, y: 24 } });
             await heading.waitFor();
             assert.equal(await heading.textContent(), 'Gallery partition');
             const renameSelected = mobile ? renameInInspector : page.getByRole('button', { name: 'Rename wall: Gallery partition' });
             await rename(renameSelected, 'Renamed partition');
             assert.equal(await heading.textContent(), 'Renamed partition');
-            assert.equal(await walls.first().textContent(), 'Renamed partition');
+            assert.equal(await walls.first().getAttribute('aria-label'), 'Renamed partition');
 
             if (mobile) {
                 await inspector.getByRole('combobox', { name: 'Walls on this floor' }).tap();

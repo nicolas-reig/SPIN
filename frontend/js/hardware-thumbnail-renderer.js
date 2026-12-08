@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { frameBounds } from './camera-framing.js';
 import { dispose } from './model-resources.js';
+import { smoothNormals } from './model-normals.js';
 
 const loader = new GLTFLoader();
 const previews = new Map();
@@ -18,11 +19,17 @@ async function createRenderer() {
     return renderer;
 }
 
-async function renderThumbnail(url) {
+async function renderThumbnail(url, rotationY) {
     const renderer = await (rendererReady ||= createRenderer());
-    const { scene } = await loader.loadAsync(url);
+    const { scene: model } = await loader.loadAsync(url);
+    const scene = new THREE.Scene();
+    const root = new THREE.Group();
+    root.rotation.y = THREE.MathUtils.degToRad(rotationY);
+    root.add(model);
+    scene.add(root);
     try {
-        const bounds = new THREE.Box3().setFromObject(scene);
+        smoothNormals(model);
+        const bounds = new THREE.Box3().setFromObject(root);
         if (bounds.isEmpty()) throw Error('Empty model');
         const size = bounds.getSize(new THREE.Vector3()).length() || 1;
         const { target, position, span } = frameBounds(bounds, direction, 1, {
@@ -40,12 +47,13 @@ async function renderThumbnail(url) {
     } finally { dispose(scene); }
 }
 
-export function hardwareThumbnailImage(url) {
-    if (!previews.has(url)) {
-        previews.set(url, renderThumbnail(url).catch(error => {
-            previews.delete(url);
+export function hardwareThumbnailImage(url, rotationY = 0) {
+    const key = JSON.stringify([url, rotationY]);
+    if (!previews.has(key)) {
+        previews.set(key, renderThumbnail(url, rotationY).catch(error => {
+            previews.delete(key);
             throw error;
         }));
     }
-    return previews.get(url);
+    return previews.get(key);
 }

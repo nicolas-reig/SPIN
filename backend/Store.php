@@ -18,6 +18,7 @@ final class ApiError extends RuntimeException
 final class Store
 {
     private const VIEW_KEYS = ['2D' => 'top', '3D' => 'three'];
+    private const HARDWARE_USAGE_HALF_LIFE = 14 * 24 * 60 * 60 * 1000;
 
     private string $assets;
     private string $exhibits;
@@ -431,15 +432,57 @@ final class Store
         return $this->lock(fn() => $this->readSnapshot());
     }
 
+    private function hardwareSettingsPath(): string
+    {
+        return $this->path($this->assets, 'HardwareModels') . '/.hardware.json';
+    }
+
+    private static function hardwareUsage(mixed $usage): ?array
+    {
+        $score = $usage['score'] ?? null;
+        $time = $usage['time'] ?? null;
+        if ((!is_int($score) && !is_float($score)) || !is_finite($score) || $score <= 0 ||
+            !is_int($time) || $time < 0) return null;
+        return ['score' => $score, 'time' => $time];
+    }
+
+    private function recordHardwareChoice(mixed $id): array
+    {
+        if (!is_string($id) || !str_starts_with($id, 'HardwareModels/') || !in_array($id, $this->modelFiles(), true)) {
+            throw new ApiError('notFound', 404);
+        }
+        $path = $this->hardwareSettingsPath();
+        return Files::lock($path, function () use ($path, $id) {
+            $settings = $this->readJson($path);
+            $name = basename($id);
+            $entry = is_array($settings[$name] ?? null) ? $settings[$name] : [];
+            $previous = self::hardwareUsage($entry['usage'] ?? null);
+            $now = (int)floor(microtime(true) * 1000);
+            $score = $previous === null ? 0 :
+                $previous['score'] * 2 ** (-max(0, $now - $previous['time']) / self::HARDWARE_USAGE_HALF_LIFE);
+            $entry['usage'] = ['score' => 1 + $score, 'time' => $now];
+            $settings[$name] = $entry;
+            $this->writeJson($path, $settings);
+            return ['usage' => $entry['usage']];
+        });
+    }
+
     private function readSnapshot(): array
     {
         $modelFiles = $this->modelFiles();
+        try {
+            $hardwareSettings = $this->readJson($this->hardwareSettingsPath());
+        } catch (ApiError) {
+            $hardwareSettings = [];
+        }
         $assets = [];
         $assetRevisions = [];
+        $thumbnailRotations = [];
+        $hardwareUsage = [];
         foreach ($modelFiles as $file) {
             $path = $this->path($this->assets, $file);
             $assetRevisions[$file] = filesize($path) . ':' . filemtime($path);
-            $assets[] = [
+            $asset = [
                 'id' => $file,
                 'name' => pathinfo($file, PATHINFO_FILENAME),
                 'url' => 'api.php?action=asset&kind=model&id=' . rawurlencode($file),
@@ -447,6 +490,16 @@ final class Store
                 'file' => $file,
                 'revision' => $assetRevisions[$file]
             ];
+            if ($asset['kind'] === 'hardware') {
+                $setting = $hardwareSettings[basename($file)] ?? null;
+                $rotation = $setting['thumbnailRotationY'] ?? null;
+                if ((is_int($rotation) || is_float($rotation)) && is_finite($rotation)) {
+                    $thumbnailRotations[$file] = $asset['thumbnailRotationY'] = fmod($rotation, 360);
+                }
+                $usage = self::hardwareUsage($setting['usage'] ?? null);
+                if ($usage !== null) $hardwareUsage[$file] = $usage;
+            }
+            $assets[] = $asset;
         }
         $labels = $this->floorNames();
         $floors = [];
@@ -543,13 +596,15 @@ final class Store
             $structureParts[] = $file . ':' . $revision;
         }
         $structureRevision = hash('sha256', implode("\n", $structureParts));
+        if ($thumbnailRotations) $contentParts[] = 'hardware-thumbnails:' . json_encode($thumbnailRotations, JSON_THROW_ON_ERROR);
         return [
             'datasetKey' => hash('sha256', $this->assets . "\n" . $this->exhibits),
             'revision' => hash('sha256', $structureRevision . implode("\n", $contentParts)),
             'structureRevision' => $structureRevision,
             'floors' => $floors,
             'exhibits' => $exhibits,
-            'assets' => $assets
+            'assets' => $assets,
+            'hardwareUsage' => (object)$hardwareUsage
         ];
     }
 
@@ -802,6 +857,7 @@ final class Store
         self::requestId($payload['requestId'] ?? null);
         $action = $payload['action'] ?? '';
         if (!is_string($action)) throw new ApiError('invalidInput');
+        if ($action === 'hardwareChoice') return $this->recordHardwareChoice($payload['model'] ?? null);
         $relationship = in_array($action, ['putExhibitLink', 'deleteExhibitLink'], true);
         $signed = !$relationship && !in_array($action, ['status', 'putLink', 'deleteLink'], true);
         $signature = $signed ? self::signature($payload['signature'] ?? null) : '';

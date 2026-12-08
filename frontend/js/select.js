@@ -39,18 +39,18 @@ export function closeMenus(refocus = false) {
     return opened;
 }
 
-function openPopover(details) {
+function openPopover(details, readHardwareUsage) {
     const menu = details.querySelector(':scope > .popover');
     const summary = details.querySelector(':scope > summary');
     if (!menu || !summary) return;
     closeMenus();
     details.open = true;
-    const library = menu.dataset.hardwareLibrary;
-    if (library !== undefined) {
+    const hardware = menu.hasAttribute('data-hardware-library');
+    if (hardware) {
         const choices = [...menu.querySelectorAll('[data-add-hardware]')].map(button => ({
             id: button.dataset.addHardware, name: button.textContent, button
         }));
-        menu.append(...rankHardwareChoices(choices, library).map(choice => choice.button));
+        menu.append(...rankHardwareChoices(choices, readHardwareUsage()).map(choice => choice.button));
     }
     const style = menu.getAttribute('style');
     const width = Math.min(parseFloat(getComputedStyle(menu).width) || 220, innerWidth - 24);
@@ -79,11 +79,11 @@ function openPopover(details) {
     menu.id ||= 'popover-' + ++serial;
     summary.setAttribute('aria-controls', menu.id);
     activePopover = { details, summary, menu, placeholder, style,
-        stopPreviews: library === undefined ? null : observeHardwareThumbnails(menu) };
+        stopPreviews: hardware ? observeHardwareThumbnails(menu) : null };
     menu.querySelector(`${popoverActions}, input, select + button`)?.focus();
 }
 
-function enhance(select) {
+function enhance(select, readHardwareUsage) {
     if (select.dataset.custom) return;
     const exhibitNames = select.hasAttribute('data-exhibit-names');
     const setLabel = (element, text) => {
@@ -142,18 +142,18 @@ function enhance(select) {
             empty.textContent = select.dataset.searchEmpty || '';
             menu.append(search, list, empty);
         }
-        const library = select.dataset.hardwareLibrary;
-        const choices = library === undefined ? select.options :
-            rankHardwareChoices([...select.options].map(option => ({ id: option.value, name: option.textContent, option })), library)
-                .map(choice => choice.option);
-        if (library !== undefined) menu.classList.add('hardware-library-menu');
+        const hardware = select.hasAttribute('data-hardware-library');
+        const choices = hardware ?
+            rankHardwareChoices([...select.options].map(option => ({ id: option.value, name: option.textContent, option })), readHardwareUsage())
+                .map(choice => choice.option) : select.options;
+        if (hardware) menu.classList.add('hardware-library-menu');
         const options = [];
         for (const option of choices) {
             if (option.hidden) continue;
             const item = document.createElement('button');
             item.type = 'button';
             setLabel(item, option.textContent);
-            if (option.dataset.modelPreview) item.insertAdjacentHTML('afterbegin', hardwareThumbnail(option.dataset.modelPreview));
+            if (option.dataset.modelPreview) item.insertAdjacentHTML('afterbegin', hardwareThumbnail(option.dataset.modelPreview, option.dataset.thumbnailRotationY));
             item.setAttribute('role', 'option');
             item.setAttribute('aria-selected', option.selected);
             item.tabIndex = -1;
@@ -191,7 +191,7 @@ function enhance(select) {
         if (above && search) menu.style.bottom = (innerHeight - rect.top + 6) + 'px';
         else menu.style.top = (above ? rect.top - Math.min(menu.scrollHeight, parseFloat(menu.style.maxHeight)) - 6 : rect.bottom + 6) + 'px';
         menu.style.transformOrigin = above ? 'left bottom' : 'left top';
-        if (library !== undefined) active.stopPreviews = observeHardwareThumbnails(menu);
+        if (hardware) active.stopPreviews = observeHardwareThumbnails(menu);
         if (search) search.focus({ preventScroll: true });
         else options.find(item => item.getAttribute('aria-selected') === 'true')?.focus();
         let prefix = '', timer;
@@ -228,7 +228,7 @@ function enhance(select) {
     });
 }
 
-export function installSelects() {
+export function installSelects(readHardwareUsage) {
     const panels = new Set();
     const observer = new ResizeObserver(entries => {
         for (const { target } of entries) {
@@ -239,7 +239,7 @@ export function installSelects() {
     const update = () => {
         if (active && !active.button.isConnected) close();
         if (activePopover && !activePopover.details.isConnected) closePopover();
-        document.querySelectorAll('select:not([data-custom])').forEach(enhance);
+        document.querySelectorAll('select:not([data-custom])').forEach(select => enhance(select, readHardwareUsage));
         document.querySelectorAll('details > summary:not(.icon-button):not([data-disclosure])').forEach(summary => {
             summary.dataset.disclosure = 'true';
             summary.insertAdjacentHTML('beforeend', icon('chevron-right', 'disclosure-icon'));
@@ -250,7 +250,7 @@ export function installSelects() {
     new MutationObserver(update).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('toggle', event => {
         if (!(event.target instanceof HTMLDetailsElement)) return;
-        if (event.target.open && event.target.querySelector(':scope > .popover')) openPopover(event.target);
+        if (event.target.open && event.target.querySelector(':scope > .popover')) openPopover(event.target, readHardwareUsage);
         else if (!event.target.open && activePopover?.details === event.target) closePopover();
     }, true);
     document.addEventListener('pointerdown', event => {

@@ -8,7 +8,7 @@ import { TransformController } from './transform-controller.js';
 import { applyTransform, applyGroundedTransforms, belowGround, transformKey, geometryCenter, exhibitPlacement, ExhibitPlacementTransaction, TransformTransaction, selectionFieldDelta } from './transform-math.js';
 import { coordinateNumber, coordinateVector, focusPlacement } from './domain.js';
 
-import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { smoothNormals } from './model-normals.js';
 
 import { cameraMode, cameraOffset, navigationGesture, orbitState, orbitOffset } from './camera.js';
 import { colorMode, colorScheme, onColorModeChange } from './colors.js';
@@ -22,23 +22,6 @@ import { exhibitLinks } from './exhibit-link-targets.js';
 
 const perspectiveFocusPadding = .72;
 
-function smoothNormals(object) {
-    const geometries = new Map();
-    let shareable = true;
-    object.traverse(mesh => {
-        if (!mesh.isMesh) return;
-        if (mesh.isSkinnedMesh) shareable = false;
-        const original = mesh.geometry;
-        if (!geometries.has(original)) {
-            geometries.set(original, toCreasedNormals(original, Math.PI / 6));
-        }
-        mesh.geometry = geometries.get(original);
-    });
-    for (const [original, smoothed] of geometries) {
-        if (original !== smoothed) original.dispose();
-    }
-    return shareable;
-}
 export class MapView {
     constructor(container, {
         overlayPreferences = {},

@@ -1448,7 +1448,15 @@ button.map-top-circle {
     gap: 12px;
 }
 
-a.document-open:hover {
+button.document-open {
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    text-align: start;
+}
+
+:is(a, button).document-open:hover {
     color: var(--accent);
 }
 

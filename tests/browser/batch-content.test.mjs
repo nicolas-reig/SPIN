@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { before, after, test } from 'node:test';
 import { chromium } from 'playwright';
@@ -390,6 +390,14 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         assert.equal(await card.locator('.document-url').textContent(), 'Gallery');
         assert.equal(await card.locator('a, [data-copy]').count(), 0);
         assert.equal(await card.locator('p').textContent(), 'Service instructions');
+        const open = card.getByRole('button', { name: destination + ' Gallery', exact: true });
+        assert.equal(await open.locator('.lucide-arrow-up-right').count(), 1);
+        await open.press('Enter');
+        await page.locator('#inspector').getByRole('heading', { name: destination, exact: true }).waitFor();
+        await page.waitForURL(url => url.searchParams.get('exhibit') === destination);
+        await page.waitForFunction(() => document.activeElement?.id === 'tab-documentation');
+        assert.deepEqual(await page.locator('#exhibit-list [aria-pressed="true"]').evaluateAll(rows => rows.map(row => row.dataset.select)), [destination]);
+        await page.locator('#exhibit-list [data-select=' + JSON.stringify(source) + ']').click();
         await card.locator('.note-options summary').click();
         await page.getByRole('button', { name: 'Edit', exact: true }).click();
         assert.equal(await form.getByRole('textbox', { name: 'Description' }).inputValue(), 'Service instructions');
@@ -403,6 +411,41 @@ test('linked exhibits can be added, edited and removed inline from Documentation
         await card.waitFor({ state: 'detached' });
         assert.equal(await chevron.count(), 0);
         assert.equal(await add.isVisible(), true);
+    } finally {
+        await context.close();
+    }
+});
+
+test('tapping a linked exhibit on mobile switches floors and keeps the inspector open', async () => {
+    const source = 'Mobile relationship source';
+    const floor = installation.fixture.home_floor;
+    const target = installation.fixture.exhibits.find(record => record.floor_id !== floor);
+    const stableId = 'a'.repeat(32);
+    const targetFile = path.join(installation.root, 'Exponate', target.id, '.exhibit.json');
+    const metadata = JSON.parse(await readFile(targetFile, 'utf8'));
+    await writeFile(targetFile, JSON.stringify({ ...metadata, id: stableId }));
+    const sourceFolder = path.join(installation.root, 'Exponate', source);
+    await mkdir(sourceFolder);
+    await writeFile(path.join(sourceFolder, '.exhibit.json'), JSON.stringify({
+        floor: Number(floor),
+        linkedExhibits: [{ targetId: stableId }, { targetId: 'f'.repeat(32) }]
+    }));
+
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(`${origin}/index.html?webgl=1&floor=${floor}`);
+        await page.locator('#exhibit-list [data-select=' + JSON.stringify(source) + ']').tap();
+        await page.getByRole('tab', { name: 'Documentation' }).tap();
+        const inspector = page.locator('#inspector');
+        const unavailable = inspector.locator('.link-card').filter({ hasText: 'Exhibit unavailable' });
+        assert.equal(await unavailable.locator('.document-open').isVisible(), true);
+        assert.equal(await unavailable.locator('button.document-open, a.document-open').count(), 0);
+        await inspector.locator('[data-open-exhibit=' + JSON.stringify(target.id) + ']').tap();
+        await inspector.getByRole('heading', { name: target.id, exact: true }).waitFor();
+        await page.waitForURL(url => url.searchParams.get('exhibit') === target.id && url.searchParams.get('floor') === target.floor_id);
+        assert.equal(await page.locator('body').getAttribute('data-view'), 'detail');
     } finally {
         await context.close();
     }

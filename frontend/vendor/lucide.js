@@ -469,6 +469,10 @@ export const icons = {
             }
         ]
     ],
+    "arrow-up-right": [
+        ["path", {"d": "M7 7h10v10"}],
+        ["path", {"d": "M7 17 17 7"}]
+    ],
     "arrow-down": [
         [
             "path",

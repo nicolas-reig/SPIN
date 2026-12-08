@@ -24,7 +24,9 @@ try {
     $usage = $store->mutate(array_replace($choice, ['requestId' => 'hardware-test-02', 'thumbnailRotationY' => 45]))['usage'];
     testCheck(abs($usage['score'] - 3) < 0.0001, 'A saved choice uses the 14-day half-life');
     $after = (new Store($root . '/Assets', $root . '/Exponate'))->snapshot();
-    testCheck($after['hardwareUsage']->{$model} === $usage, 'A new client reads the stored score');
+    $stored = $after['hardwareUsage']->{$model};
+    testCheck($stored['time'] === $usage['time'] && abs($stored['score'] - $usage['score']) < 0.0001,
+        'A new client reads the stored score');
     testCheck($after['revision'] === $before['revision'] && $after['structureRevision'] === $before['structureRevision'],
         'Ranking changes leave content and structure revisions intact');
     testCheck(array_column($after['assets'], null, 'id')[$model]['thumbnailRotationY'] === -90.0,

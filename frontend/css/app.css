@@ -2639,7 +2639,7 @@ html[data-color-mode]:not([data-color-mode=default]) {
 .edit-resources .select-button { width: auto; max-width: 180px; }
 @media (min-width: 861px) {
     body {
-        --inspector-width: clamp(320px, var(--reader), 60vw);
+        --inspector-width: clamp(320px, var(--preferred-reader, var(--reader)), 60vw);
         --inspector-overlay: var(--inspector-width);
         --map-ui-center: calc((100% + var(--list) - var(--inspector-overlay)) / 2);
         --map-ui-width: calc(100% - var(--list) - var(--inspector-overlay) - 28px);

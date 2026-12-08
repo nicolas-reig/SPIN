@@ -30,10 +30,18 @@ export function groupExhibits(records, language = 'en') {
 }
 
 export class ExhibitGroupState {
-    collapsed = new Set();
-    filteredCollapsed = new Set();
-    filter = '';
     selection = new Map();
+
+    constructor(saved) {
+        const groupKeys = value => Array.isArray(value) ? value.filter(key => typeof key === 'string' && key) : [];
+        this.collapsed = new Set(groupKeys(saved?.collapsed));
+        this.filteredCollapsed = new Set(groupKeys(saved?.filteredCollapsed));
+        this.filter = typeof saved?.filter === 'string' ? saved.filter : '';
+    }
+
+    preferences() {
+        return { collapsed: [...this.collapsed], filteredCollapsed: [...this.filteredCollapsed], filter: this.filter };
+    }
 
     setFilter(filter) {
         if (this.filter === filter) return;
@@ -51,12 +59,15 @@ export class ExhibitGroupState {
         return !(this.filter ? this.filteredCollapsed : this.collapsed).has(key);
     }
 
-    reveal(records) {
+    reveal(records, openGroups = true) {
         const next = new Map(records.map(record => [record.id, exhibitGroupKey(record.name)]));
-        for (const [id, key] of next) if (key && this.selection.get(id) !== key) {
-            this.collapsed.delete(key);
-            this.filteredCollapsed.delete(key);
+        let changed = false;
+        if (openGroups) for (const [id, key] of next) if (key && this.selection.get(id) !== key) {
+            const collapsed = this.collapsed.delete(key);
+            const filtered = this.filteredCollapsed.delete(key);
+            changed ||= collapsed || filtered;
         }
         this.selection = next;
+        return changed;
     }
 }

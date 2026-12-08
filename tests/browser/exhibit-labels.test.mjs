@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
@@ -118,4 +118,59 @@ test('Shift-click adds the exhibits in a collapsed area in both modes', { timeou
     assert.deepEqual(await pressed(), [names[3], ...names.slice(0, 2)]);
     assert.equal(await page.locator('#inspector .selection-panel').count(), 1);
     assert.deepEqual(audit.errors, []);
+});
+
+test('exhibit list preferences and desktop inspector width survive reload and tab close', { timeout: 60000 }, async t => {
+    const { installation, audit, page } = await openExhibitPage(t, { width: 1440, height: 1000 });
+    const exhibit = installation.fixture.exhibits.find(item => item.floor_id === installation.fixture.home_floor);
+    const group = 'Archive - Test display';
+    const folder = path.join(installation.root, 'Exponate', group);
+    await mkdir(path.join(folder, 'Links'), { recursive: true });
+    await writeFile(path.join(folder, '.exhibit.json'), JSON.stringify({ status: 'problem' }));
+    await writeFile(path.join(folder, 'Links', 'Service manual.url'), '[InternetShortcut]\nURL=https://example.com/manual\n');
+    const url = TEST_ORIGIN + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id });
+    await page.goto(url);
+    const heading = current => current.locator('[data-exhibit-group="archive"] summary');
+    const open = current => heading(current).evaluate(summary => summary.parentElement.open);
+    await heading(page).click();
+    assert.equal(await open(page), false);
+
+    await page.locator('.filter-menu summary').click();
+    const selects = { scope: 'documentation', 'floor-filter': 'unplaced', 'group-filter': '"archive"', 'status-filter': 'problem' };
+    for (const [id, value] of Object.entries(selects)) {
+        await page.locator('#' + id).selectOption(value, { force: true });
+    }
+    await page.keyboard.press('Escape');
+    await page.locator('#search').fill('service manual');
+    assert.equal(await open(page), true);
+    await heading(page).click();
+
+    const resizer = page.locator('#resizer');
+    const originalWidth = Number(await resizer.getAttribute('aria-valuenow'));
+    await resizer.press('ArrowLeft');
+    await page.waitForFunction(width => Number(document.querySelector('#resizer').getAttribute('aria-valuenow')) === width, originalWidth + 24);
+    const check = async current => {
+        await heading(current).waitFor();
+        assert.equal(await open(current), false);
+        assert.equal(await current.locator('#search').inputValue(), 'service manual');
+        await current.locator('.filter-menu summary').click();
+        for (const [id, value] of Object.entries(selects)) assert.equal(await current.locator('#' + id).inputValue(), value);
+        await current.keyboard.press('Escape');
+        assert.equal(await current.locator('#resizer').getAttribute('aria-valuenow'), String(originalWidth + 24));
+    };
+    await page.reload();
+    await check(page);
+
+    const context = page.context();
+    await page.close();
+    const reopened = await context.newPage();
+    await reopened.goto(url);
+    await check(reopened);
+    await reopened.locator('.active-filters button').click();
+    assert.equal(await open(reopened), false, 'clearing filters restores the unfiltered expansion preference');
+    await reopened.reload();
+    assert.equal(await reopened.locator('#search').inputValue(), '');
+    assert.equal(await open(reopened), false);
+    assert.deepEqual(audit.errors, []);
+    assert.deepEqual(audit.blockedWrites, []);
 });

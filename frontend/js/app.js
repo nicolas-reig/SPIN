@@ -40,6 +40,7 @@ import { rememberedSignature, rememberSignature } from './signature.js';
 import { exhibitGroup, groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
 import { adaptiveExhibitName, exhibitNameWithAction, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
+import { readSidebarPreferences, saveSidebarPreferences, readInspectorWidth, saveInspectorWidth } from './browser-preferences.js';
 import { hardwarePreviewUrl, hardwareThumbnail, recordHardwareChoice } from './hardware-library.js';
 let noteEditor = null;
 installSelects();
@@ -51,7 +52,7 @@ const panelMotion = new PanelMotion($('#inspector'), $('#resizer'), $('#inspecto
     sidebar: $('#sidebar'), editbar: $('#editbar'), underlays: $('#inspector-underlays')
 });
 const inspectorNavigation = new InspectorNavigation($('#inspector'));
-const exhibitGroupState = new ExhibitGroupState();
+let exhibitGroupState;
 let snapshot = null,
     selected = null,
     floorId = '0',
@@ -529,6 +530,12 @@ function renderHeader() {
     $('#header').innerHTML = '';
 }
 
+function persistSidebarPreferences() {
+    saveSidebarPreferences(snapshot.datasetKey, {
+        query, scope, floorFilter, groupFilter, statusFilter, groups: exhibitGroupState.preferences()
+    });
+}
+
 function renderGroupFilter(groups) {
     const slot = $('#group-filter-slot');
     if (!slot) return;
@@ -540,6 +547,7 @@ function renderGroupFilter(groups) {
     $('#group-filter').addEventListener('change', event => {
         try { groupFilter = JSON.parse(event.target.value); } catch { groupFilter = null; }
         renderList();
+        persistSidebarPreferences();
     });
 }
 
@@ -610,6 +618,7 @@ function renderSidebar() {
     $('#search')?.addEventListener('input', e => {
         query = e.target.value;
         renderList();
+        persistSidebarPreferences();
     });
     $('#wall-search')?.addEventListener('input', e => {
         wallQuery = e.target.value;
@@ -623,6 +632,7 @@ function renderSidebar() {
         $(selector)?.addEventListener('change', e => {
             setter(e.target.value);
             renderList();
+            persistSidebarPreferences();
         });
     }
     renderList();
@@ -712,7 +722,7 @@ function renderList() {
     });
     const filtered = Boolean(query || floorFilter || groupFilter !== null || appliedStatusFilter || scope !== 'name');
     exhibitGroupState.setFilter(filtered ? JSON.stringify([q, scope, floorFilter, groupFilter, appliedStatusFilter]) : '');
-    exhibitGroupState.reveal(data().exhibits.filter(record => isSelected(record.id)));
+    if (exhibitGroupState.reveal(data().exhibits.filter(record => isSelected(record.id)))) persistSidebarPreferences();
     $('.active-filters').hidden = !filtered;
     const filterButton = $('#sidebar .filter-menu > summary');
     filterButton.classList.toggle('active', filtered);
@@ -3060,6 +3070,7 @@ const actions = {
         if (!edit) statusFilter = '';
         scope = 'name';
         renderSidebar();
+        persistSidebarPreferences();
     },
     focus: async () => {
         await ensureMap();
@@ -3103,11 +3114,13 @@ document.addEventListener('click', async event => {
             const ids = new Set([...section.querySelectorAll('[data-select]')].map(row => row.dataset.select));
             const primary = data().exhibits.find(record => record.floorId === floorId && ids.has(record.id))?.id ?? ids.values().next().value;
             exhibitGroupState.setOpen(section.dataset.exhibitGroup, true);
+            persistSidebarPreferences();
             select(primary, 0, true, false, 'sidebar', ids);
             return;
         }
         section.open = !section.open;
         exhibitGroupState.setOpen(section.dataset.exhibitGroup, section.open);
+        persistSidebarPreferences();
         return;
     }
     const element = event.target.closest('button,[data-select]');
@@ -3303,15 +3316,21 @@ new ResizeObserver(() => {
     resizer.setAttribute('aria-valuenow', $('#inspector').clientWidth);
 }).observe($('#inspector'));
 let resizeStart = null;
+let preferredInspectorWidth = readInspectorWidth();
+function applyInspectorWidth(width) {
+    document.documentElement.style.setProperty('--preferred-reader', width + 'px');
+}
+if (preferredInspectorWidth !== null) applyInspectorWidth(preferredInspectorWidth);
+
 function resizeInspector(value) {
-    const width = Math.max(320, Math.min(innerWidth * .6, value));
-    document.documentElement.style.setProperty('--reader', width + 'px');
+    preferredInspectorWidth = Math.max(320, Math.min(innerWidth * .6, value));
+    applyInspectorWidth(preferredInspectorWidth);
 }
 resizer.addEventListener('pointerdown', event => {
     panelMotion.settle();
     event.preventDefault();
     getSelection()?.removeAllRanges();
-    resizeStart = { x: event.clientX, width: $('#inspector').clientWidth };
+    resizeStart = { x: event.clientX, width: $('#inspector').clientWidth, previous: preferredInspectorWidth };
     resizer.setPointerCapture(event.pointerId);
     resizer.focus({ preventScroll: true });
     document.body.classList.add('resizing');
@@ -3324,6 +3343,7 @@ resizer.addEventListener('pointermove', event => {
 });
 const endResize = event => {
     if (resizer.hasPointerCapture(event.pointerId)) resizer.releasePointerCapture(event.pointerId);
+    if (resizeStart && preferredInspectorWidth !== resizeStart.previous) saveInspectorWidth(preferredInspectorWidth);
     resizeStart = null;
     document.body.classList.remove('resizing');
 };
@@ -3340,6 +3360,7 @@ resizer.addEventListener('keydown', event => {
     event.preventDefault();
     const width = $('#inspector').clientWidth + (event.key === 'ArrowLeft' ? 24 : -24);
     resizeInspector(width);
+    saveInspectorWidth(preferredInspectorWidth);
 });
 function persistLocalWork() {
     if (document.activeElement?.closest('#structure-form')) applyEditorField(document.activeElement);
@@ -3357,6 +3378,9 @@ renderHeader();
 $('#sidebar').innerHTML = '<p>' + esc(t('loading')) + '</p>';
 try {
     snapshot = await api.load();
+    const sidebar = readSidebarPreferences(snapshot.datasetKey, snapshot.floors);
+    ({ query, scope, floorFilter, groupFilter, statusFilter } = sidebar);
+    exhibitGroupState = new ExhibitGroupState(sidebar.groups);
     loadDrafts();
     if (!snapshot.exhibits.some(e => e.id === selected)) selected = snapshot.exhibits[0]?.id || null;
     const params = new URLSearchParams(location.search);
@@ -3364,6 +3388,7 @@ try {
     const requestedExhibit = snapshot.exhibits.find(e => e.id === params.get('exhibit') && (!requestedFloor || e.floorId === requestedFloor.id));
     floorId = requestedFloor?.id || requestedExhibit?.floorId || exhibit()?.floorId || snapshot.floors[0]?.id;
     selected = requestedExhibit?.id || null;
+    exhibitGroupState.reveal(requestedExhibit ? [requestedExhibit] : [], false);
     if (params.has('view')) mapMode = cameraMode(params.get('view'));
     syncUrl();
     render();

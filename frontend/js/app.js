@@ -1018,10 +1018,17 @@ function linkHTML(link, source = null) {
         <span class="document-title">${esc(link.title)}</span>
         <small class="document-url">${esc(link.subtitle ?? link.url)}</small>
     </span>`;
+    let open;
+    if (link.exhibitId) {
+        open = `<button type="button" class="document-open" data-open-exhibit="${esc(link.exhibitId)}">${label}${icon('arrow-up-right')}</button>`;
+    } else if (linked) {
+        open = `<div class="document-open">${label}</div>`;
+    } else {
+        open = `<a class="document-open" href="${esc(link.url)}" ${opensInBrowser(link.url) ? 'target="_blank"' : ''} rel="noopener noreferrer" title="${esc(link.url)}">${label}${icon('link')}</a>`;
+    }
     return `<article class="link-card">
         ${source ? contentSource(source) : ''}
-        ${linked ? `<div class="document-open">${label}</div>` :
-            `<a class="document-open" href="${esc(link.url)}" ${opensInBrowser(link.url) ? 'target="_blank"' : ''} rel="noopener noreferrer" title="${esc(link.url)}">${label}${icon('link')}</a>`}
+        ${open}
         ${link.description ? `<p>${esc(link.description)}</p>` : ''}
         <div class="link-actions${linked ? ' linked-exhibit-actions' : ''}">
             ${linked ? '' : `<button type="button" class="icon-button" data-copy="${esc(link.url)}" aria-label="${esc(t('copy') + ': ' + link.title)}" title="${esc(t('copy'))}">${icon('copy')}</button>`}
@@ -1205,7 +1212,7 @@ function renderPanel() {
 const linkScheme = url => new URL(url).protocol.slice(0, -1);
 
 function linkedExhibitCard(link, target) {
-    return { ...link, id: link.targetId, title: target ? displayName(target) : t('linkedExhibitMissing'),
+    return { ...link, id: link.targetId, exhibitId: target?.id, title: target ? displayName(target) : t('linkedExhibitMissing'),
         subtitle: target ? exhibitGroup(target.name) || titleFloor(target.floorId) : link.targetId };
 }
 
@@ -3118,6 +3125,12 @@ document.addEventListener('click', async event => {
         if (element.dataset.deleteNote) { deleteNoteDialog(element.dataset.deleteNote); return; }
         if (element.dataset.language) { setLanguage(element.dataset.language); render(); return; }
         if (element.dataset.select) { select(element.dataset.select, 0, event.shiftKey, false, origin); return; }
+        if (element.dataset.openExhibit) {
+            const id = element.dataset.openExhibit;
+            await select(id, 0, false, false, origin);
+            if (selected === id && document.activeElement === document.body) $('#tab-' + tab)?.focus({ preventScroll: true });
+            return;
+        }
         if (element.dataset.tab) { collapseEmptyDraft(); tab = element.dataset.tab; renderInspector(); return; }
         if (element.dataset.correct) {
             const record = exhibit();

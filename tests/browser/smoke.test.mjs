@@ -26,6 +26,60 @@ after(async () => {
     }
 }, { timeout: 45_000 });
 
+test('the inspector covers the viewport edge at peak spring overshoot', { timeout: 60000 }, async () => {
+    for (const width of [1440, 390]) {
+        const height = 844;
+        const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'no-preference' });
+        const audit = { requests: [], blockedWrites: [], errors: [] };
+        try {
+            await installTransport(context, installation.app, audit);
+            await context.addInitScript(() => {
+                const animate = Element.prototype.animate;
+                Element.prototype.animate = function (frames, options) {
+                    const animation = animate.call(this, frames, options);
+                    if (this.id === 'inspector') queueMicrotask(() => {
+                        if (animation.id !== 'inspector-spring') return;
+                        const position = frame => parseFloat(frame.transform.slice('translateX('.length));
+                        const peak = frames.reduce((leftmost, frame) => position(frame) < position(leftmost) ? frame : leftmost);
+                        animation.pause();
+                        animation.currentTime = peak.offset * options.duration;
+                    });
+                    return animation;
+                };
+            });
+            const page = await context.newPage();
+            await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${installation.fixture.home_floor}`);
+            if (width <= 860) await page.locator('[data-action="view:list"]').click();
+            await page.locator('[data-select]').first().click();
+            const inspector = page.locator('#inspector');
+            await page.waitForFunction(() => document.querySelector('#inspector').getAnimations().some(animation => animation.id === 'inspector-spring'));
+            assert.ok(await inspector.evaluate(element => element.getBoundingClientRect().right < innerWidth - 3),
+                `The inspector box overshoots at ${width}px`);
+            const edgePixel = async () => {
+                const pixel = await page.screenshot({ clip: { x: width - 2, y: height - 100, width: 1, height: 1 } });
+                return page.evaluate(async data => {
+                    const image = new Image();
+                    image.src = 'data:image/png;base64,' + data;
+                    await image.decode();
+                    const canvas = document.createElement('canvas');
+                    const painter = canvas.getContext('2d');
+                    painter.drawImage(image, 0, 0);
+                    return [...painter.getImageData(0, 0, 1, 1).data];
+                }, pixel.toString('base64'));
+            };
+            const peakPixel = await edgePixel();
+            await inspector.evaluate(element => {
+                const spring = element.getAnimations().find(animation => animation.id === 'inspector-spring');
+                spring.currentTime = spring.effect.getTiming().duration - 1;
+            });
+            assert.deepEqual(peakPixel, await edgePixel(), `The right edge keeps the inspector color at ${width}px`);
+            assert.deepEqual(audit.errors, []);
+        } finally {
+            await context.close();
+        }
+    }
+});
+
 test('status menu opens after replacing an animated inspector', { timeout: 30000 }, async () => {
     const audit = { requests: [], blockedWrites: [], errors: [] };
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });

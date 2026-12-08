@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PanelMotion, inspectorContext } from '../../frontend/js/panel-motion.js';
 import { inspectorSnapshot } from '../../frontend/js/inspector-snapshot.js';
+import { SpringMotion } from '../../frontend/js/spring.js';
 
 class Element {
     children = []; dataset = {}; calls = []; hidden = false; parent = null; offsetWidth = 360;
@@ -45,10 +46,10 @@ function setup() {
     const inspector = new Element(), resizer = new Element(), stack = new Element(), sidebar = new Element(), editbar = new Element(), underlays = new Element();
     inspector.id = 'inspector';
     const motion = new PanelMotion(inspector, resizer, stack, { sidebar, editbar, underlays });
-    const update = (ids, options = {}) => {
-        const context = inspectorContext(ids.map(id => ({ id, name: id })));
-        motion.prepare(context, ids, options); inspector.textContent = ids.join(',');
-        return motion.update(context, ids, options);
+    const update = (ids, { purpose = 'exhibit', stackIds = ids, ...options } = {}) => {
+        const context = inspectorContext(ids.map(id => ({ id })), purpose);
+        motion.prepare(context, stackIds, options); inspector.textContent = ids.join(',');
+        return motion.update(context, stackIds, options);
     };
     return { inspector, resizer, stack, sidebar, editbar, underlays, motion, update };
 }
@@ -63,14 +64,26 @@ test('inspector identity ignores component, field and name changes and changes o
     assert.notEqual(inspectorContext([a], 'create'), key);
 });
 
-test('original R spring runs for exhibit changes, while original L spring is restricted to sidebar actions', () => {
+test('panel springs use the chosen curves and playback times and keep the sidebar trigger', () => {
     const { inspector, resizer, sidebar, editbar, motion, update } = setup();
     update(['A'], { origin: 'sidebar' }); assert.equal(inspector.calls.length, 1); assert.equal(resizer.calls.length, 1);
     assert.equal(inspector.calls[0].id, 'inspector-spring');
-    assert.equal(motion.right.stiffness, 280); assert.equal(motion.right.decay, 12.5);
-    assert.equal(motion.left.stiffness, 480); assert.equal(motion.left.decay, 15);
-    assert.equal(motion.left.curve.velocity, 230);
     assert.equal(sidebar.calls[0].id, 'sidebar-spring'); assert.equal(editbar.calls.length, 1);
+    for (const [spring, element, position, velocity, stiffness, damping, timeScale] of [
+        [motion.right, inspector, inspector.offsetWidth + 40, 0, 299, 24, 1.15],
+        [motion.left, sidebar, 0, 365, 574, 30, 1.12]
+    ]) {
+        const reference = new Element();
+        const original = new SpringMotion([reference], { stiffness, damping, name: 'unscaled' });
+        original.move(0, { position, velocity });
+        const slower = element.calls[0], baseline = reference.calls[0];
+        assert.ok(Math.abs(slower.options.duration - baseline.options.duration * timeScale) < 1e-9);
+        for (const time of [0, .08, .25, .6]) {
+            const a = original.sample(time), b = spring.sample(time * timeScale);
+            assert.ok(Math.abs(a.position - b.position) < 1e-9);
+            assert.ok(Math.abs(a.velocity / timeScale - b.velocity) < 1e-9);
+        }
+    }
     motion.settle();
     update(['A'], { origin: 'sidebar' }); motion.viewChanged();
     assert.equal(inspector.calls.length, 1);
@@ -119,8 +132,90 @@ test('opening exhibit creation from the sidebar brings in the populated new view
     motion.prepare(context, []); inspector.textContent = 'New exhibit'; motion.update(context, [], { origin: 'sidebar' });
     assert.equal(motion.right.curve.displacement, motion.distance);
     assert.equal(motion.right.curve.target, 0); assert.equal(sidebar.calls.length, 1);
-    assert.equal(motion.snapshots[0].node.textContent, 'A'); assert.equal(motion.snapshots[0].exiting, false);
+    assert.equal(motion.preparedSnapshot.node.textContent, 'A');
+    assert.equal(motion.preparedSnapshot.motion.name, 'inspector-retract-spring');
     motion.settle();
+});
+
+test('switching walls uses the same replacement and sidebar springs without creating a stack', () => {
+    const { inspector, sidebar, stack, motion, update } = setup();
+    const wall = { purpose: 'walls', stackIds: [] };
+    update(['wall-a'], wall);
+    motion.settle();
+    update(['wall-a'], { ...wall, origin: 'sidebar' });
+    assert.equal(inspector.calls.length, 1, 'rerendering the same wall stays in place');
+    assert.equal(sidebar.calls.length, 0);
+    update(['wall-b'], { ...wall, origin: 'sidebar' });
+    assert.equal(inspector.calls.length, 2);
+    assert.equal(sidebar.calls.length, 1);
+    assert.equal(motion.preparedSnapshot.node.textContent, 'wall-a');
+    assert.equal(motion.preparedSnapshot.motion.name, 'inspector-retract-spring');
+    assert.equal(stack.children.length, 0);
+});
+
+test('only sidebar context changes start its spring, including closing the last selection', () => {
+    const { sidebar, motion, update } = setup();
+    update(['A'], { purpose: 'service', origin: 'viewport' });
+    motion.settle();
+    update(['B'], { purpose: 'service', origin: 'inspector' });
+    motion.settle();
+    update(['C'], { purpose: 'exhibit', origin: 'other' });
+    motion.settle();
+    assert.equal(sidebar.calls.length, 0);
+
+    update(['D'], { origin: 'sidebar', animateSidebar: false });
+    motion.update(null, [], { origin: 'sidebar', animateSidebar: false });
+    motion.settle();
+    assert.equal(sidebar.calls.length, 0);
+
+    update(['E'], { origin: 'sidebar' });
+    motion.settle();
+    motion.update(null, [], { origin: 'sidebar' });
+    assert.equal(sidebar.calls.length, 2);
+    motion.viewChanged();
+    assert.equal(sidebar.calls.length, 2);
+});
+
+test('switching modes retracts the previous inspector even for the same exhibit', () => {
+    const { motion, update } = setup();
+    update(['A'], { purpose: 'service' });
+    motion.settle();
+    update(['A'], { purpose: 'exhibit' });
+    assert.equal(motion.preparedSnapshot.motion.name, 'inspector-retract-spring');
+    motion.settle();
+    update(['wall-a'], { purpose: 'walls', stackIds: [] });
+    assert.equal(motion.preparedSnapshot.motion.name, 'inspector-retract-spring');
+    motion.settle();
+    update(['A'], { purpose: 'service' });
+    assert.equal(motion.preparedSnapshot.motion.name, 'inspector-retract-spring');
+});
+
+test('service and exhibit selections stack only when all previously selected exhibits are retained', () => {
+    for (const purpose of ['service', 'exhibit']) {
+        const { inspector, motion, update } = setup();
+        update(['A'], { purpose });
+        motion.settle();
+        update(['A', 'B'], { purpose });
+        const old = motion.preparedSnapshot;
+        assert.equal(old.surface, undefined);
+        assert.equal(old.motion, undefined);
+        assert.equal(motion.right.sample(0).position, motion.distance);
+        assert.equal(old.node.classList.contains('inspector-under-stack'), true);
+
+        motion.settle();
+        update(['B', 'C', 'D'], { purpose });
+        assert.equal(motion.preparedSnapshot.motion.name, 'inspector-retract-spring');
+        assert.equal(motion.preparedSnapshot.node.textContent, 'A,B');
+
+        motion.settle();
+        const entries = inspector.calls.length;
+        update(['C', 'D'], { purpose });
+        assert.equal(inspector.calls.length, entries, 'removing a backing member keeps the same front');
+        assert.equal(motion.preparedSnapshot, null);
+        update(['C'], { purpose });
+        assert.equal(motion.preparedSnapshot.exiting, true, 'removing the front member retracts it');
+        assert.equal(motion.preparedSnapshot.motion.curve.target, motion.distance);
+    }
 });
 
 test('confirming a new exhibit continues the creation inspector without another slide or outgoing copy', () => {
@@ -205,6 +300,7 @@ test('changing a single selection retracts the old populated panel beneath a fre
     assert.equal(outgoing.node.scrollTop, 240); assert.equal(outgoing.exiting, false);
     assert.equal(outgoing.motion.name, 'inspector-retract-spring');
     assert.equal(outgoing.motion.stiffness, motion.right.stiffness); assert.equal(outgoing.motion.decay, motion.right.decay);
+    assert.equal(outgoing.motion.timeScale, motion.right.timeScale);
     assert.equal(outgoing.motion.curve.target, motion.distance);
     assert.equal(outgoing.motion.sample(0).position, 0);
     assert.equal(motion.right.sample(0).position, motion.distance);
@@ -212,6 +308,8 @@ test('changing a single selection retracts the old populated panel beneath a fre
     assert.ok(motion.right.sample(.08).position < motion.distance, 'the new panel simultaneously slides over it');
     assert.equal(outgoing.surface.calls[0].startTime, inspector.calls.at(-1).startTime);
     inspector.calls.at(-1).finish();
+    assert.equal(outgoing.motion.active, true, 'the old panel keeps its spring until it finishes');
+    outgoing.surface.calls[0].finish();
     assert.equal(outgoing.node.parent, null); assert.equal(underlays.hidden, true);
 });
 
@@ -266,7 +364,10 @@ test('rapid fresh selections preserve the interrupted panel position and velocit
     assert.ok(Math.abs(b.arrival.sample(0).velocity - interrupted.velocity) < 1e-9);
     assert.equal(motion.right.sample(0).position, motion.distance);
     assert.equal(a.motion.active, true, 'the first retracting view continues without a jump');
-    inspector.calls.at(-1).finish(); assert.equal(motion.snapshots.length, 0);
+    inspector.calls.at(-1).finish();
+    assert.deepEqual(motion.snapshots, [a, b]);
+    a.surface.calls[0].finish(); b.surface.calls[0].finish();
+    assert.equal(motion.snapshots.length, 0);
 });
 
 test('outgoing inspector copies live form values and scroll offsets without duplicate IDs or focusable controls', () => {

@@ -974,6 +974,8 @@ button.map-top-circle {
 }
 
 :is(#inspector, .inspector-outgoing) {
+    /* Keep an opaque continuation of the panel at the viewport edge during a leftward overshoot. */
+    --inspector-edge-fill: min(12vw, var(--inspector-width, 100vw)) 0 0 var(--panel);
     grid-column: 4;
     grid-row: 1;
     position: relative;
@@ -983,7 +985,7 @@ button.map-top-circle {
     min-height: 0;
     background: var(--panel);
     border-radius: 14px 0 0 14px;
-    box-shadow: var(--inspector-shadow, -3px 0 5px #1e2b3503, -12px 0 40px #1e2b3514), calc(3vw + 16px) 0 0 var(--panel);
+    box-shadow: var(--inspector-edge-fill), var(--inspector-shadow, -3px 0 5px #1e2b3503, -12px 0 40px #1e2b3514);
     overflow: hidden;
 }
 .inspector-stacked {
@@ -1773,6 +1775,8 @@ dialog::backdrop {
         border-radius: 0;
         box-shadow: none;
     }
+
+    :is(#inspector, .inspector-outgoing) { box-shadow: var(--inspector-edge-fill); }
 
     body[data-view=list] #sidebar {
         display: flex;

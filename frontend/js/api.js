@@ -37,6 +37,13 @@ export class Api {
     async receipt(requestId) {
         return (await this.request('api.php?action=receipt&requestId=' + encodeURIComponent(requestId))).applied === true;
     }
+    async recordHardwareChoice(model) {
+        return (await this.request('api.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Hub-Request': '1' },
+            body: JSON.stringify({ action: 'hardwareChoice', requestId: uid(), model })
+        })).usage;
+    }
     async save(payload, options = {}) {
         const r = await this.request('api.php', {
             method: 'POST',

@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { before, after, test } from 'node:test';
 import { chromium } from 'playwright';
-import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
+import { serveInstallation, syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
 
 const output = new URL('../artifacts/browser/', import.meta.url);
 const testPhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0ioAAAAASUVORK5CYII=', 'base64');
-let installation, php, origin, browser;
+let installation, server, origin, browser;
 
 before(async () => {
     installation = await syntheticInstallation();
@@ -28,22 +26,9 @@ before(async () => {
         ['Spreadsheet', 'ms-excel:ofe%7Cu%7Chttps://example.invalid/sheet.xlsx'],
         ['Network archive', 'smb://files.example.invalid/archive']
     ]) await writeFile(path.join(links, `${title}.url`), `[InternetShortcut]\r\nURL=${url}\r\nComment=${description}\r\n`);
-    const scratch = path.join(installation.root, 'php-tmp');
-    await mkdir(scratch);
     await mkdir(output, { recursive: true });
-    // Use the real write API against a disposable installation on loopback.
-    php = spawn('php', ['-d', `sys_temp_dir=${scratch}`, '-S', '127.0.0.1:0', '-t', path.join(installation.app, 'frontend')], {
-        stdio: ['ignore', 'ignore', 'pipe']
-    });
-    origin = await new Promise((resolve, reject) => {
-        php.once('error', reject);
-        php.stderr.once('data', chunk => {
-            const address = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
-            if (address) resolve(address);
-            else reject(Error(chunk.toString()));
-        });
-    });
-    php.stderr.resume();
+    server = await serveInstallation(installation);
+    origin = server.origin;
     browser = await chromium.launch({
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-color-profile=srgb'],
         ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
@@ -54,11 +39,7 @@ after(async () => {
     try {
         await browser?.close();
     } finally {
-        if (php?.pid && php.exitCode === null && php.signalCode === null) {
-            const stopped = once(php, 'exit');
-            php.kill();
-            await stopped;
-        }
+        await server?.stop();
         await installation?.cleanup();
     }
 }, { timeout: 45_000 });

@@ -3,7 +3,7 @@ import { before, after, test } from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
+import { serveInstallation, syntheticInstallation } from '../fixtures/synthetic-installation.mjs';
 import { installTransport, TEST_ORIGIN } from '../visual/transport.mjs';
 
 const output = new URL('../artifacts/browser/', import.meta.url);
@@ -561,19 +561,24 @@ for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]
 ]) {
-    test(`${name}: hardware choices show model previews and remember their order`, { timeout: 90000 }, async () => {
-        const audit = { requests: [], blockedWrites: [], errors: [] };
+    test(`${name}: hardware previews rotate and picker rankings carry across browser sessions`, { timeout: 90000 }, async t => {
+        const rotated = installation.fixture.hardware.find(item => item.shape === 'wedge-open');
+        const settings = path.join(installation.root, 'Assets', 'HardwareModels', '.hardware.json');
+        await writeFile(settings, JSON.stringify({ [path.basename(rotated.id)]: { thumbnailRotationY: 125 } }));
+        const server = await serveInstallation(installation);
+        t.after(() => server.stop());
         const context = await browser.newContext({ viewport, locale: 'en-GB', reducedMotion: 'reduce' });
+        const errors = [];
         try {
-            await installTransport(context, installation.app, audit);
             const page = await context.newPage();
+            page.on('pageerror', error => errors.push(error.message));
             const floor = installation.fixture.home_floor;
             const record = installation.fixture.exhibits.find(row => row.floor_id === floor);
             const picker = page.locator('#inspector .hardware-picker > summary');
             const menu = page.locator('.floating-popover.hardware-library-menu');
             const buttons = menu.locator('[data-add-hardware]');
             const enterEditor = async target => {
-                await target.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
+                await target.goto(`${server.origin}/index.html?webgl=1&floor=${floor}`);
                 await target.locator('.app-menu > summary').click();
                 await target.locator('.floating-popover [data-action="enterEdit"]').click();
                 await target.locator('[data-select=' + JSON.stringify(record.id) + ']').click();
@@ -582,10 +587,18 @@ for (const [name, viewport] of [
             await picker.click();
             await menu.waitFor();
             assert.equal(await buttons.count(), installation.fixture.hardware.length);
-            const choice = buttons.last();
-            const chosen = await choice.getAttribute('data-add-hardware');
+            const chosen = rotated.id;
+            const choice = menu.locator('[data-add-hardware=' + JSON.stringify(chosen) + ']');
             const image = choice.locator('img');
             await image.waitFor();
+            const rotatedPreview = await image.getAttribute('src');
+            const preview = await image.evaluate(async element => {
+                const { hardwareThumbnailImage } = await import('./js/hardware-thumbnail-renderer.js');
+                const { modelPreview, thumbnailRotationY } = element.parentElement.dataset;
+                return { rotation: Number(thumbnailRotationY), matchesRotated: element.src === await hardwareThumbnailImage(modelPreview, 125),
+                    differsFromDefault: element.src !== await hardwareThumbnailImage(modelPreview) };
+            });
+            assert.deepEqual(preview, { rotation: 125, matchesRotated: true, differsFromDefault: true });
             const opaque = await image.evaluate(image => {
                 const canvas = document.createElement('canvas');
                 canvas.width = canvas.height = image.naturalWidth;
@@ -596,7 +609,11 @@ for (const [name, viewport] of [
             });
             assert.ok(opaque > 100 && opaque < 8500, 'preview should show a model on a transparent background');
 
+            const waitForChoice = () => page.waitForResponse(response => response.url().endsWith('/api.php') &&
+                response.request().method() === 'POST' && response.request().postDataJSON().action === 'hardwareChoice');
+            const added = waitForChoice();
             await choice.click();
+            assert.equal((await added).status(), 200);
             const card = page.locator('#inspector [data-hardware-card="' + record.models + '"]');
             await card.waitFor();
             await picker.click();
@@ -609,22 +626,27 @@ for (const [name, viewport] of [
             const replace = page.locator('.hardware-library-menu[role="listbox"]');
             const selected = replace.getByRole('option', { selected: true });
             await selected.locator('img').waitFor();
+            assert.equal(await selected.locator('img').getAttribute('src'), rotatedPreview);
             assert.equal(await replace.getByRole('option').first().getAttribute('aria-selected'), 'true');
             await page.keyboard.press('End');
+            const replaced = waitForChoice();
             await page.keyboard.press('Enter');
-            await page.waitForFunction(([index, id]) => {
-                const value = document.querySelector(`[data-instance-model="${index}"]`)?.value;
-                return value && value !== id && Object.keys(localStorage).some(key =>
-                    key.startsWith('hub-hardware-usage:') && new Map(JSON.parse(localStorage.getItem(key))).has(value));
-            }, [record.models, chosen]);
-
-            const other = await context.newPage();
-            await enterEditor(other);
-            await other.locator('#inspector .hardware-picker > summary').click();
-            const first = other.locator('.floating-popover [data-add-hardware]').first();
-            assert.equal(await first.getAttribute('data-add-hardware'), await card.locator('select').inputValue());
-            assert.deepEqual(audit.errors, []);
-            assert.deepEqual(audit.blockedWrites, []);
+            const result = await replaced;
+            assert.equal(result.status(), 200);
+            const replacement = result.request().postDataJSON().model;
+            assert.notEqual(replacement, chosen);
+            const otherContext = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+            try {
+                const other = await otherContext.newPage();
+                other.on('pageerror', error => errors.push(error.message));
+                await enterEditor(other);
+                await other.locator('#inspector .hardware-picker > summary').click();
+                const first = other.locator('.floating-popover [data-add-hardware]').first();
+                assert.equal(await first.getAttribute('data-add-hardware'), replacement);
+            } finally {
+                await otherContext.close();
+            }
+            assert.deepEqual(errors, []);
         } finally {
             await context.close();
         }

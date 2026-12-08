@@ -33,14 +33,15 @@ digitaltwin/
             └── Alex 06_10_2026 14.10.md
 ```
 
-There are only two kinds of JSON metadata file to maintain:
+The app recognizes these optional JSON metadata files:
 
 | File | Purpose |
 | --- | --- |
 | [`Assets/Floors/.floors.json`](#floor-metadata-floorsjson) | Floor names in each language and optional default camera views. |
+| [`Assets/HardwareModels/.hardware.json`](#hardware-library) | Shared picker usage scores and optional thumbnail rotations. |
 | [`Exponate/<exhibit name>/.exhibit.json`](#exhibit-metadata-exhibitjson) | One exhibit's identity, relationships, placement, status, hardware, camera presets and last structural editor. |
 
-Both files are optional. Posts, photos and links are separate ordinary files, not JSON records. The leading dot is part of each metadata filename; enable hidden-file visibility in your file manager if needed.
+Posts, photos and links have their own file formats. The leading dot is part of each metadata filename. Enable hidden-file visibility in your file manager if needed.
 
 ### Assets: floors and shared hardware
 
@@ -115,13 +116,25 @@ The `data-doors` attribute is an array of `[start, end]` intervals expressed as 
 
 #### Hardware library
 
-Place reusable hardware models directly inside **`Assets/HardwareModels/`**, for example `Display.glb`, `LED Wall.glb` or `Speaker.glb`. The filename without `.glb` becomes the library name. Subfolders are not scanned. No hardware-library JSON file is needed.
+Place reusable hardware models directly inside **`Assets/HardwareModels/`**, for example `Display.glb`, `LED Wall.glb` or `Speaker.glb`. The filename without `.glb` becomes the library name. Subfolders are not scanned.
 
 Use self-contained **binary glTF 2.0 (`.glb`)** files containing meshes. External buffers, external textures and required glTF extensions are rejected. `.gltf` and `.blend` files are not loaded; you may keep source files alongside the exported models.
 
 Export at the intended size, with one world unit representing one metre and Y as the vertical axis. The model's origin defines its saved placement. Editing uses the geometry center as a temporary rotation and scale pivot, including models exported away from their origin. The source geometry is unchanged. The app replaces imported mesh materials with its own floor, status and selection materials, so original model colors and textures do not control their appearance.
 
-All floor and hardware GLBs have their surface normals recalculated on load with a **30° smoothing threshold**. Faces meeting below that angle shade smoothly together; sharper edges retain a visible crease. This overrides exported normals in the viewer and leaves the GLB files unchanged.
+The map and hardware picker thumbnails recalculate mesh normals with a **30° smoothing threshold**. Faces meeting below that angle shade smoothly together, and sharper edges retain a visible crease. The source GLB files keep their exported normals.
+
+To turn a thumbnail, add the exact GLB filename and a numeric `thumbnailRotationY` in degrees to `Assets/HardwareModels/.hardware.json`. The angle rotates the thumbnail model around its Y axis. Map placement continues to come from the exhibit metadata.
+
+```json
+{
+  "Display.glb": {
+    "thumbnailRotationY": 180
+  }
+}
+```
+
+SPIN creates or updates this file when an editor adds or replaces hardware. It preserves the configured rotation and records a `usage` object with a score and the time of the last choice in Unix milliseconds. The add and replace pickers share this ranking across browsers, with scores halving every 14 days. The PHP service needs write access to the hardware folder to update the file. The picker can still use the catalog when the folder is read-only.
 
 Exhibits instance these shared files. Several exhibits can use the same file, and one exhibit can contain several instances of it. Renaming or removing a hardware file also affects every exhibit that references that path.
 

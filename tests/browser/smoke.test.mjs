@@ -499,6 +499,79 @@ for (const [name, viewport] of [
         }
     });
 
+    test(`${name}: signed exhibit creation keeps the workspace and saved notice in view`, { timeout: 60000 }, async t => {
+        const seeded = await syntheticInstallation();
+        t.after(() => seeded.cleanup());
+        const server = await serveInstallation(seeded);
+        const mobile = name === 'mobile';
+        const context = await browser.newContext({ viewport, isMobile: mobile, hasTouch: mobile, reducedMotion: 'reduce' });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const activate = locator => mobile ? locator.tap() : locator.click();
+        const workspace = page.locator('#workspace');
+        const nav = page.locator('#mobile-nav');
+        const notice = page.locator('#notice').getByText('Gespeichert', { exact: true });
+        const view = key => nav.locator(`[data-action="view:${key}"]`);
+        const exhibit = 'Signed viewport test';
+        const row = page.locator('#exhibit-list [data-select=' + JSON.stringify(exhibit) + ']');
+        const details = page.locator('#inspector').getByRole('heading', { name: exhibit });
+        const url = `${server.origin}/index.html?webgl=1&floor=${seeded.fixture.home_floor}`;
+        try {
+            await page.addInitScript(() => localStorage.setItem('hub-language', 'de'));
+            await page.goto(url);
+            await page.locator('#exhibit-list [data-select]').first().waitFor();
+            const initialWorkspace = await workspace.boundingBox();
+            const initialNav = await nav.boundingBox();
+            await activate(page.locator('#sidebar .app-menu summary'));
+            await activate(page.locator('[data-action="enterEdit"]'));
+            await activate(page.locator('[data-action="newExhibit"]'));
+            await page.locator('#ex-name').fill(exhibit);
+            await activate(page.locator('#creation-form [type="submit"]'));
+            await activate(page.locator('#editbar [data-action="saveExit"]'));
+            const signature = page.locator('#edit-signature');
+            assert.equal(await signature.evaluate(input => input === document.activeElement), true);
+            await signature.fill('Viewport Tester');
+            await activate(page.locator('#editbar [data-action="confirmEditSave"]'));
+            await notice.waitFor();
+            assert.equal(await page.locator('#editbar').isHidden(), true);
+            await details.waitFor();
+
+            if (mobile) {
+                // Emulate the document offset iOS can leave after dismissing its software keyboard.
+                const offset = await page.evaluate(() => {
+                    document.documentElement.style.minHeight = `${innerHeight + 320}px`;
+                    window.scrollTo(0, 320);
+                    return window.scrollY;
+                });
+                assert.equal(offset, 320);
+                assert.deepEqual(await nav.boundingBox(), initialNav);
+            } else {
+                assert.equal(initialNav, null);
+                assert.equal(await nav.isHidden(), true);
+            }
+            assert.deepEqual(await workspace.boundingBox(), initialWorkspace);
+            const savedMessage = await notice.boundingBox();
+            assert.ok(savedMessage && savedMessage.y >= 0 && savedMessage.y + savedMessage.height <= viewport.height);
+
+            if (mobile) {
+                await activate(view('list'));
+                await row.waitFor();
+                await activate(view('map'));
+                assert.equal(await view('map').getAttribute('aria-current'), 'page');
+                await activate(view('detail'));
+                await details.waitFor();
+                assert.deepEqual(await nav.boundingBox(), initialNav);
+            }
+            await page.goto(url);
+            await row.waitFor();
+            assert.deepEqual(errors, []);
+        } finally {
+            await context.close();
+            await server.stop();
+        }
+    });
+
     test(`${name}: naming a new exhibit keeps its inspector in place`, { timeout: 120000 }, async () => {
         const audit = { requests: [], blockedWrites: [], errors: [] };
         const errors = [];

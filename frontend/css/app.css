@@ -1768,9 +1768,19 @@ dialog::backdrop {
         --sidebar-control-size: 44px;
     }
 
+    body:has(> #workspace) {
+        /* Keep the app anchored when the software keyboard pans the document. */
+        position: fixed;
+        inset: 0;
+        height: auto;
+        display: flex;
+        flex-direction: column;
+    }
+
     #workspace {
         display: block;
-        height: calc(100dvh - 65px - env(safe-area-inset-bottom));
+        flex: 1;
+        height: auto;
         overflow: clip;
     }
 
@@ -1842,6 +1852,7 @@ dialog::backdrop {
 
     #mobile-nav {
         display: flex;
+        flex: none;
         align-items: center;
         justify-content: space-around;
         height: calc(65px + env(safe-area-inset-bottom));

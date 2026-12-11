@@ -15,6 +15,27 @@ final class ApiError extends RuntimeException
     }
 }
 
+/**
+ * @phpstan-type Transform array{position: array{float, float, float}, rotation: array{float, float, float}, scale: array{float, float, float}}
+ * @phpstan-type IdentityTransform array{position: array{0, 0, 0}, rotation: array{0, 0, 0}, scale: array{1, 1, 1}}
+ * @phpstan-type HardwareInstance array{model: string, transform: Transform, name?: string}
+ * @phpstan-type Upload array{requestId: string, bytes: string, mime: string}
+ * @phpstan-type Exhibit array{
+ *     id: string, stableId: string, name: string, floorId: string|null, status: 'ok'|'problem'|'retired',
+ *     lastEditedBy: string, createdAt: string|null, transform: Transform|IdentityTransform,
+ *     models: list<HardwareInstance>, placed: bool, views: stdClass, focusDirection: array{float, float, float}|null,
+ *     revision: string, linkedExhibits: list<array{targetId: string, description: string}>,
+ *     notes: list<array<string, mixed>>, links: list<array{id: string, title: string, url: string, description: string}>,
+ *     contentTag: string
+ * }
+ * @phpstan-type Snapshot array{
+ *     datasetKey: string, revision: string, structureRevision: string,
+ *     floors: list<array<string, mixed>>, exhibits: list<Exhibit>,
+ *     assets: list<array{id: string, name: string, url: string, kind: 'floor'|'hardware', file: string, revision: string, thumbnailRotationY?: float}>,
+ *     hardwareUsage: stdClass
+ * }
+ * @phpstan-type SaveResult array{saved: true, requestId: string, snapshot: Snapshot}
+ */
 final class Store
 {
     private const VIEW_KEYS = ['2D' => 'top', '3D' => 'three'];
@@ -178,6 +199,7 @@ final class Store
         return $path;
     }
 
+    /** @return array<array-key, mixed> Decoded metadata, or an empty array if the file is absent. */
     private function readJson(string $path): array
     {
         if (is_link($path)) throw new ApiError('invalidPath');
@@ -217,6 +239,7 @@ final class Store
         return $value;
     }
 
+    /** @param array<array-key, mixed> $value Metadata to encode as JSON. */
     private function writeJson(string $path, array $value): void
     {
         $body = json_encode($value, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
@@ -228,6 +251,11 @@ final class Store
         $this->files->write($path, $body);
     }
 
+    /**
+     * @template T
+     * @param Closure(): T $action
+     * @return T
+     */
     private function lock(Closure $action): mixed
     {
         if ($this->locked) return $action();
@@ -241,6 +269,7 @@ final class Store
         });
     }
 
+    /** @return IdentityTransform */
     private static function identity(): array
     {
         return ['position' => [0, 0, 0], 'rotation' => [0, 0, 0], 'scale' => [1, 1, 1]];
@@ -252,6 +281,7 @@ final class Store
         return $rounded == 0 ? 0.0 : ($value < 0 ? -$rounded : $rounded);
     }
 
+    /** @return Transform */
     private static function transform(mixed $value): array
     {
         if (!is_array($value)) {
@@ -310,6 +340,7 @@ final class Store
         return $result;
     }
 
+    /** @return Transform|IdentityTransform */
     private static function readTransform(mixed $value): array
     {
         try {
@@ -336,6 +367,11 @@ final class Store
         return $views;
     }
 
+    /**
+     * @param Transform|IdentityTransform $transform
+     * @param list<HardwareInstance> $models
+     * @param array<string, string> $assetRevisions Model file paths keyed to their revisions.
+     */
     private static function focusKey(?string $floor, array $transform, array $models, array $assetRevisions): ?string
     {
         if ($floor === null || !$models) return null;
@@ -353,6 +389,7 @@ final class Store
         return $direction[1] > 0 && ($direction[0] || $direction[2]) ? $direction : null;
     }
 
+    /** @return array<array-key, mixed> Decoded floor labels and settings keyed by floor ID. */
     private function floorNames(): array
     {
         return $this->readJson($this->path($this->assets, 'Floors/.floors.json'));
@@ -427,6 +464,7 @@ final class Store
         return $files;
     }
 
+    /** @return Snapshot */
     public function snapshot(): array
     {
         return $this->lock(fn() => $this->readSnapshot());
@@ -467,6 +505,7 @@ final class Store
         });
     }
 
+    /** @return Snapshot */
     private function readSnapshot(): array
     {
         $modelFiles = $this->modelFiles();
@@ -608,6 +647,7 @@ final class Store
         ];
     }
 
+    /** @param array<array-key, mixed> $meta Decoded metadata with the newly assigned string ID at 'id'. */
     private function assignStableId(string $path, string $raw, array $meta): void
     {
         $object = $raw === '' ? null : json_decode($raw, false, 128, JSON_THROW_ON_ERROR);
@@ -621,6 +661,12 @@ final class Store
         }
     }
 
+    /**
+     * @param array<string, mixed> $record Unvalidated exhibit record from the structural save request.
+     * @param list<string> $floorIds
+     * @param list<string> $modelIds
+     * @return array{floor: int|null, status: 'ok'|'problem'|'retired', transform: Transform, models: list<HardwareInstance>, views: stdClass, lastEditedBy: string}
+     */
     private function exhibitMeta(array $record, array $floorIds, array $modelIds, string $signature): array
     {
         $floor = $record['floorId'] ?? null;
@@ -666,6 +712,10 @@ final class Store
         return $name;
     }
 
+    /**
+     * @param array<string, mixed> $payload Structural save request with changes and optional focus directions.
+     * @param Snapshot $snapshot
+     */
     private function structure(array $payload, array $snapshot, string $signature): void
     {
         if (($payload['baseRevision'] ?? null) !== $snapshot['structureRevision']) {
@@ -807,6 +857,7 @@ final class Store
         }
     }
 
+    /** @param array<string, string> $redirects Merged source stable IDs mapped to their destination stable IDs. */
     private function redirectExhibitRelationships(array $redirects): void
     {
         foreach ($this->exhibitDirectories() as $id) {
@@ -825,6 +876,11 @@ final class Store
         }
     }
 
+    /**
+     * @param Exhibit $source
+     * @param list<Exhibit> $exhibits
+     * @param array<string, mixed> $payload Unvalidated relationship change request.
+     */
     private function saveExhibitRelationship(array $source, array $exhibits, array $payload, string $action): void
     {
         if (($payload['baseRevision'] ?? null) !== $source['revision']) throw new ApiError('conflict', 409);
@@ -852,6 +908,11 @@ final class Store
         $this->writeJson($path, $meta);
     }
 
+    /**
+     * @param array<string, mixed> $payload Mutation request; fields depend on the action.
+     * @param list<Upload> $uploads
+     * @return SaveResult|array{usage: array{score: int|float, time: int}} Hardware choices return usage rather than a save receipt.
+     */
     public function mutate(array $payload, array $uploads = []): array
     {
         self::requestId($payload['requestId'] ?? null);
@@ -891,6 +952,11 @@ final class Store
         return $result;
     }
 
+    /**
+     * @param array<string, mixed> $payload Batch request with a validated request ID and unvalidated targets.
+     * @param list<Upload> $uploads
+     * @return SaveResult
+     */
     private function addBatchContent(array $payload, string $signature, array $uploads): array
     {
         $action = $payload['action'] ?? '';
@@ -936,6 +1002,11 @@ final class Store
         return $result;
     }
 
+    /**
+     * @param Exhibit $record
+     * @param array<string, mixed> $payload Exhibit mutation request with a validated request ID.
+     * @param list<Upload> $uploads
+     */
     private function mutateExhibit(string $id, array $record, array $payload, string $action, string $signature, array $uploads): void
     {
         if (in_array($action, ['status', 'correctNote', 'deleteNote', 'putLink', 'deleteLink'], true) &&
@@ -1019,6 +1090,7 @@ final class Store
         return (new RequestCache($this->assets . "\n" . $this->exhibits . "\nstructure"))->wasApplied(self::requestId($request));
     }
 
+    /** @param Exhibit $record */
     private function status(string $id, array $record, mixed $status): void
     {
         if (!in_array($status, ['ok', 'problem', 'retired'], true)) {
@@ -1059,6 +1131,7 @@ final class Store
         }
     }
 
+    /** @return array{path: string, mime: 'model/gltf-binary'|'image/jpeg'|'image/png'|'image/webp'} */
     public function asset(string $kind, string $id): array
     {
         if ($kind === 'image') {

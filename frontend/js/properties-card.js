@@ -92,8 +92,10 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             if (index === addAfter) newRowIndex = rows.length;
         }
         try {
-            if (complete.some(row => fields.some(([key, , limit]) =>
-                [...row[key]].length > limit || /\p{Cc}/u.test(row[key])))) throw Error('invalidProperty');
+            for (const [field, label, limit] of fields) {
+                if (complete.some(row => [...row[field]].length > limit)) throw Error(label + 'TooLong');
+                if (complete.some(row => /\p{Cc}/u.test(row[field]))) throw Error(label + 'ControlCharacters');
+            }
             if (JSON.stringify(complete) !== JSON.stringify(current.original)) {
                 current.saving = true;
                 card.inert = true;

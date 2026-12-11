@@ -10,7 +10,7 @@ const matrix = transform => new Matrix4().compose(
 
 export function joinExhibits(records, targetId) {
     const target = records.find(record => record.id === targetId);
-    if (!target || records.length < 2) throw Error('invalidInput');
+    if (!target || records.length < 2) throw Error('joinSelectionRequired');
     const floors = new Set(records.filter(record => record.models.length && record.floorId).map(record => record.floorId));
     if (floors.size > 1) throw Error('joinDifferentFloors');
     if (records.reduce((count, record) => count + record.models.length, 0) > 100) throw Error('joinTooManyModels');

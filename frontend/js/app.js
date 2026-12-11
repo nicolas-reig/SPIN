@@ -37,7 +37,8 @@ import { normalizeHardwareSelection, commonTransform, hardwareSelected, wholeHar
 import { hardwareLabel, hardwareParameters, exhibitParameters, selectionParameters } from './placement-inspector.js';
 import { InspectorNavigation } from './inspector-navigation.js';
 import { installNumberDrag, updateNumberFills } from './number-drag.js';
-import { rememberedSignature, rememberSignature } from './signature.js';
+import { rememberedSignature, rememberSignature, signatureError } from './signature.js';
+import { filenameError, utf8Length } from './validation.js';
 import { exhibitGroup, groupExhibits, matchesExhibitGroup, ExhibitGroupState } from './exhibit-groups.js';
 import { adaptiveExhibitName, exhibitNameWithAction, installAdaptiveExhibitNames } from './exhibit-label.js';
 import { readMapPreferences } from './map-preferences.js';
@@ -1295,7 +1296,7 @@ function linkComposer(draft, batch, relationship, hidden = false) {
             <textarea id="${relationship ? 'linked-exhibit-description' : 'link-description'}" name="description" aria-label="${esc(t('description'))}" placeholder="${esc(t('description'))}" maxlength="1000">${esc(draft.description)}</textarea>
             <div class="row between">${button('cancel', cancel, 'quiet')}<button type="submit" class="primary">${esc(t(draft.saving ? 'saving' : batch ? 'addToSelection' : 'save'))}</button></div>
         </div>
-        <p class="link-error" role="alert" ${draft.error ? '' : 'hidden'}>${draft.error ? esc(composerError(draft)) : ''}</p>
+        <p id="${formId}-error" class="link-error" role="alert" ${draft.error ? '' : 'hidden'}>${draft.error ? esc(composerError(draft)) : ''}</p>
         ${draftWarning(relationship ? 'exhibitLinks' : 'links')}
     </form>`;
 }
@@ -1436,6 +1437,7 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
         delete draft.error;
         delete draft.errorTarget;
         delete draft.errorDetails;
+        form.querySelector('[aria-invalid="true"]')?.removeAttribute('aria-invalid');
         form.querySelector('.link-error').hidden = true;
         persistLinks(kind);
     });
@@ -1455,6 +1457,7 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
         form.querySelectorAll(controls).forEach(input => { input.disabled = true; });
         delete draft.errorTarget;
         delete draft.errorDetails;
+        let invalidField;
         try {
             const description = draft.description.trim();
             let payload;
@@ -1462,10 +1465,23 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
                 if (!draft.targetId) throw Error('invalidExhibitLink');
                 payload = { action: 'putExhibitLink', targetId: draft.targetId };
             } else {
+                invalidField = 'link-title';
                 const title = draft.title.trim();
-                if (!title) throw Error('invalidLinkTitle');
-                const url = documentUrl(draft.url);
-                if (!url) throw Error('invalidUrl');
+                if (!title) throw Error('linkTitleRequired');
+                if (utf8Length(title) > 156) throw Error('linkTitleTooLong');
+                const titleError = filenameError(title);
+                if (titleError) throw Error(titleError);
+                invalidField = 'link-url';
+                const address = draft.url.trim();
+                if (!address) throw Error('linkUrlRequired');
+                if (utf8Length(address) > 2048) throw Error('linkUrlTooLong');
+                const url = documentUrl(address);
+                if (!url) {
+                    if (address.includes(' ')) throw Error('linkUrlWhitespace');
+                    if (/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i.test(address)) throw Error('linkUrlCredentials');
+                    throw Error('invalidUrl');
+                }
+                if (utf8Length(url) > 2048) throw Error('linkUrlTooLong');
                 draft.url = url;
                 form.querySelector('#link-url').value = url;
                 if (batch) {
@@ -1476,6 +1492,9 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
                 }
                 payload = { action: 'putLink', title, url };
             }
+            invalidField = relationship ? 'linked-exhibit-description' : 'link-description';
+            if (utf8Length(description) > 1000) throw Error('invalidLinkDescription');
+            invalidField = null;
             const result = await api.save({
                 ...payload, description, requestId: batch ? draft.requestId : uid(),
                 ...(batch ? { targets } : {
@@ -1495,7 +1514,15 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
         } finally {
             draft.saving = false;
             persistLinks(kind);
-            if (composerKey() === id && tab === 'documentation' && !edit && store[id] === draft) renderPanel();
+            if (composerKey() === id && tab === 'documentation' && !edit && store[id] === draft) {
+                renderPanel();
+                if (invalidField) {
+                    const input = document.getElementById(invalidField);
+                    input?.setAttribute('aria-invalid', 'true');
+                    input?.setAttribute('aria-describedby', form.id + '-error');
+                    input?.focus();
+                }
+            }
         }
     });
 }
@@ -1513,6 +1540,12 @@ function noteLinkDialog() {
 
 function composerError(draft) {
     return errorText({ key: draft.error, details: draft.errorDetails ?? { exhibitId: draft.errorTarget } });
+}
+
+function noteBodyError(draft) {
+    if (!draft.body.trim() && !draft.images.length && !draft.existingImages.length) return 'bodyRequired';
+    if (utf8Length(draft.body) > 50000) return 'invalidPostBody';
+    return null;
 }
 
 function newDraft(e, n = null) {
@@ -1650,8 +1683,9 @@ function renderComposer() {
         if (d.readingImages || d.saving) return;
         delete d.errorTarget;
         delete d.errorDetails;
-        if (!d.body.trim() && !d.images.length && !d.existingImages.length) {
-            d.error = 'bodyRequired';
+        const bodyError = noteBodyError(d);
+        if (bodyError) {
+            d.error = bodyError;
             renderComposer();
             $('#note-body').focus();
             return;
@@ -1698,14 +1732,16 @@ async function postNote(id) {
     if (!d.signing) return;
     delete d.errorTarget;
     delete d.errorDetails;
-    if (!d.signature.trim()) {
-        d.error = 'signatureRequired';
+    const nameError = signatureError(d.signature);
+    if (nameError) {
+        d.error = nameError;
         renderComposer();
         $('#note-signature').focus();
         return;
     }
-    if (!d.body.trim() && !d.images.length && !d.existingImages.length) {
-        d.error = 'bodyRequired';
+    const bodyError = noteBodyError(d);
+    if (bodyError) {
+        d.error = bodyError;
         renderComposer();
         $('#note-body').focus();
         return;
@@ -2084,10 +2120,8 @@ const footer = (key = 'save') => `<div class="dialog-footer">${button('cancel','
 
 function requireSignature(form) {
     const value = String(form.get('signature') || '').trim();
-    if (!value) {
-        $('#signature')?.focus();
-        throw Error('signatureRequired');
-    }
+    const error = signatureError(value);
+    if (error) throw Error(error);
     return value;
 }
 
@@ -2223,19 +2257,40 @@ function applyEdit(change, { rebuild = false, reset = false, origin = 'other', u
 
 function structureError(key, input = null) {
     const error = $('#structure-error');
-    if (error) { error.hidden = false; error.textContent = t(key); }
+    if (error) {
+        error.hidden = false;
+        const label = input?.getAttribute('aria-label');
+        if (key === 'editorNumberRange') {
+            const format = new Intl.NumberFormat(lang());
+            error.textContent = t(key).replace('{field}', label).replace('{min}', format.format(Number(input.min)))
+                .replace('{max}', format.format(Number(input.max)));
+        } else if (key === 'editorNumberRequired') {
+            error.textContent = t(key).replace('{field}', label);
+        } else {
+            error.textContent = key === 'editorFieldInvalid' ? input.validationMessage : t(key);
+        }
+    }
     for (let parent = input?.parentElement; parent; parent = parent.parentElement) {
         if (parent instanceof HTMLDetailsElement) parent.open = true;
     }
     (input?.nextElementSibling?.matches('.select-button') ? input.nextElementSibling : input)?.focus();
 }
 
+function editorFieldError(input) {
+    if (input.type !== 'number') return input.validity.valid ? null : 'editorFieldInvalid';
+    if (input.validity.badInput || !input.value) return 'editorNumberRequired';
+    if (input.validity.rangeUnderflow || input.validity.rangeOverflow) return 'editorNumberRange';
+    return input.validity.valid ? null : 'editorFieldInvalid';
+}
+
 function validEditorFields() {
-    const inputs = [...($('#structure-form')?.querySelectorAll('input') || [])];
-    const invalid = inputs.find(input => !input.disabled && (!input.checkValidity() || input.type === 'number' && !input.value.trim()));
-    if (!invalid) return true;
-    structureError(invalid.type === 'number' ? 'invalidTransform' : 'invalidInput', invalid);
-    return false;
+    for (const input of $('#structure-form')?.querySelectorAll('input:not(:disabled)') || []) {
+        const error = editorFieldError(input);
+        if (!error) continue;
+        structureError(error, input);
+        return false;
+    }
+    return true;
 }
 
 async function preparePlacement(record, instanceIndex) {
@@ -2251,8 +2306,9 @@ async function applyEditorField(input) {
     if (!edit || editSave?.saving) return;
     const record = data().exhibits.find(record => record.id === (input.dataset.exhibit || selected));
     if (!record) return;
-    if (!input.checkValidity() || input.type === 'number' && !input.value.trim()) {
-        structureError('invalidTransform', input);
+    const fieldError = editorFieldError(input);
+    if (fieldError) {
+        structureError(fieldError, input);
         return;
     }
     if (input.hasAttribute('data-selection-delta')) {
@@ -2626,7 +2682,8 @@ function renameHardware(id, index) {
     const label = hardwareLabel(record, index, data().assets);
     showDialog('renameHardware', `<div class="field"><label for="hardware-name">${esc(t('name'))}</label><input id="hardware-name" name="name" value="${esc(label)}" maxlength="160" autocomplete="off" aria-describedby="hardware-name-hint"><p class="small muted" id="hardware-name-hint">${esc(t('hardwareNameHint'))}</p></div>${footer('apply')}`, form => {
         const name = String(form.get('name') || '').trim();
-        if (new TextEncoder().encode(name).length > 160 || /[\x00-\x1f\x7f]/.test(name)) throw Error('invalidHardwareName');
+        if (utf8Length(name) > 160) throw Error('hardwareNameTooLong');
+        if (/[\x00-\x1f\x7f]/.test(name)) throw Error('hardwareNameControlCharacters');
         closeDialog();
         if (name === label) return;
         applyEdit(state => {
@@ -2805,6 +2862,14 @@ async function confirmEditSave() {
     if (editConflict) { actions.structureConflict(); return; }
     if (creation || !validEditorFields()) return;
     if (pendingJoinDrafts()) { announce(t('joinHasDrafts')); return; }
+    const nameError = signatureError(editSave.signature);
+    if (nameError) {
+        editSave.error = nameError;
+        delete editSave.errorDetails;
+        renderEditBar();
+        $('#edit-signature').focus();
+        return;
+    }
     map?.cancelTransform();
     numberDrag?.cancel();
     const session = edit, save = editSave, changes = session.changes(), signature = save.signature.trim();
@@ -3080,7 +3145,9 @@ function renameWall() {
     if (!wall || editSave?.saving) return;
     showDialog('renameWall', `<div class="field"><label for="wall-name">${esc(t('name'))}</label><input id="wall-name" name="name" value="${esc(wall.name)}" maxlength="160" required autocomplete="off"></div>${footer('renameWall')}`, values => {
         const name = String(values.get('name') || '').trim();
-        if (!name || new TextEncoder().encode(name).length > 160 || /[\x00-\x1f\x7f]/.test(name)) throw Error('invalidWallName');
+        if (!name) throw Error('wallNameRequired');
+        if (utf8Length(name) > 160) throw Error('wallNameTooLong');
+        if (/[\x00-\x1f\x7f]/.test(name)) throw Error('wallNameControlCharacters');
         closeDialog();
         wallEditor.update(current => { current.name = name; });
     }, 'renameWall:' + wall.id);

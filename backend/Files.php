@@ -15,7 +15,7 @@ final class Files
         while (true) {
             if (is_link($path)) throw new ApiError('invalidPath');
             $file = @fopen($path, 'c+b');
-            if (!$file) throw new ApiError('storage', 503);
+            if (!$file) throw new ApiError('storageLock', 503);
             while (!flock($file, LOCK_EX | LOCK_NB)) {
                 if (microtime(true) >= $deadline) {
                     fclose($file);
@@ -64,7 +64,7 @@ final class Files
                 }
             } catch (Throwable $rollback) {
                 error_log('File rollback failed: ' . $rollback->getMessage());
-                throw new ApiError('storage', 503);
+                throw new ApiError('storageRollback', 503);
             }
             throw $error;
         } finally {
@@ -89,14 +89,14 @@ final class Files
         if (is_dir($path)) return;
         $parent = dirname($path);
         if ($parent !== $path) $this->directory($parent);
-        if (!mkdir($path, 0775)) throw new ApiError('storage', 503);
+        if (!mkdir($path, 0775)) throw new ApiError('storageDirectory', 503);
         if ($this->active) $this->undo[] = ['remove', $path];
     }
 
     private function previous(string $path): ?string
     {
         $body = is_file($path) ? file_get_contents($path) : null;
-        if ($body === false) throw new ApiError('storage', 503);
+        if ($body === false) throw new ApiError('storageRead', 503);
         return $body;
     }
 
@@ -104,20 +104,20 @@ final class Files
     {
         if (is_link($path)) throw new ApiError('invalidPath');
         if ($new && file_exists($path)) throw new ApiError('conflict', 409);
-        if (is_file($path) && !is_writable($path)) throw new ApiError('storage', 503);
+        if (is_file($path) && !is_writable($path)) throw new ApiError('storageWrite', 503);
         $before = $this->active ? $this->previous($path) : null;
         $stat = $this->active && is_file($path) ? stat($path) : null;
         $temporary = dirname($path) . '/.' . basename($path) . '.' . bin2hex(random_bytes(8)) . '.tmp';
         $file = @fopen($temporary, 'xb');
-        if (!$file) throw new ApiError('storage', 503);
+        if (!$file) throw new ApiError('storageWrite', 503);
         try {
             if (fwrite($file, $body) !== strlen($body) || !fflush($file) || !fsync($file)) {
-                throw new ApiError('storage', 503);
+                throw new ApiError('storageWrite', 503);
             }
             fclose($file);
             $file = null;
             if (is_file($path)) chmod($temporary, fileperms($path) & 0777);
-            if (!rename($temporary, $path)) throw new ApiError('storage', 503);
+            if (!rename($temporary, $path)) throw new ApiError('storageWrite', 503);
             if ($this->active) $this->undo[] = ['write', $path, $before, $stat];
         } finally {
             if (is_resource($file)) fclose($file);
@@ -129,12 +129,12 @@ final class Files
     {
         if (is_link($path)) throw new ApiError('invalidPath');
         if (is_dir($path)) {
-            if (!rmdir($path)) throw new ApiError('storage', 503);
+            if (!rmdir($path)) throw new ApiError('storageDelete', 503);
             if ($this->active) $this->undo[] = ['directory', $path];
         } elseif (is_file($path)) {
             $before = $this->active ? $this->previous($path) : null;
             $stat = $this->active ? stat($path) : null;
-            if (!unlink($path)) throw new ApiError('storage', 503);
+            if (!unlink($path)) throw new ApiError('storageDelete', 503);
             if ($this->active) $this->undo[] = ['write', $path, $before, $stat];
         }
     }
@@ -143,7 +143,7 @@ final class Files
     {
         if (is_dir($path) && !is_link($path)) {
             $entries = scandir($path);
-            if ($entries === false) throw new ApiError('storage', 503);
+            if ($entries === false) throw new ApiError('storageRead', 503);
             foreach ($entries as $name) {
                 if ($name !== '.' && $name !== '..') yield from self::treePaths($path . '/' . $name);
             }
@@ -155,7 +155,7 @@ final class Files
     {
         foreach (self::treePaths($path) as $entry) {
             $removed = is_dir($entry) && !is_link($entry) ? rmdir($entry) : unlink($entry);
-            if (!$removed) throw new ApiError('storage', 503);
+            if (!$removed) throw new ApiError('storageDelete', 503);
         }
     }
 
@@ -163,7 +163,7 @@ final class Files
     {
         if (is_link($path)) throw new ApiError('invalidPath');
         foreach (self::treePaths($path) as $entry) {
-            if (!is_writable(dirname($entry))) throw new ApiError('storage', 503);
+            if (!is_writable(dirname($entry))) throw new ApiError('storageDelete', 503);
         }
         if (!$this->active) {
             self::eraseTree($path);
@@ -180,7 +180,7 @@ final class Files
         if (is_link($source) || is_link($destination)) throw new ApiError('invalidPath');
         clearstatcache(true, $destination);
         if (file_exists($destination)) throw new ApiError('duplicateName', 409);
-        if (!rename($source, $destination)) throw new ApiError('storage', 503);
+        if (!rename($source, $destination)) throw new ApiError('storageMove', 503);
         if ($this->active) $this->undo[] = ['move', $destination, $source];
     }
 }

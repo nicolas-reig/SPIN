@@ -172,6 +172,36 @@ test('documentation groups by scheme and keeps search and inline edits usable', 
     }
 });
 
+test('documentation explains rejected titles and oversized requests without losing the draft', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+        await page.getByRole('tab', { name: 'Documentation' }).click();
+        const form = page.locator('#link-form');
+        const title = form.locator('#link-title');
+        const url = form.locator('#link-url');
+        await title.fill('Service/Manual');
+        await url.fill('https://example.invalid/manual');
+        await form.getByRole('button', { name: 'Save', exact: true }).click();
+        await form.getByText('Enter a link title of up to 156 UTF-8 bytes that can be used as a filename.').waitFor();
+        assert.equal(await title.inputValue(), 'Service/Manual');
+
+        await page.route(origin + '/api.php', route => route.request().method() === 'POST'
+            ? route.fulfill({ status: 413, contentType: 'text/html', body: '<p>Request Entity Too Large</p>' })
+            : route.continue());
+        await title.fill('Service Manual');
+        await form.getByRole('button', { name: 'Save', exact: true }).click();
+        await form.getByText('The request is too large. Remove attachments or save fewer changes at once.').waitFor();
+        assert.equal(await title.inputValue(), 'Service Manual');
+        assert.equal(await url.inputValue(), 'https://example.invalid/manual');
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]

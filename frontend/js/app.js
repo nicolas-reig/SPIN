@@ -346,8 +346,12 @@ $('#notice').addEventListener('animationend', event => {
 });
 
 function errorText(e) {
-    const message = t(e.key || e.message || 'storage');
-    return e.details?.exhibitId ? `${message} (${e.details.exhibitId})` : message;
+    const key = e.key || e.message;
+    const translated = t(key);
+    const message = translated && translated !== key ? translated : t('storage');
+    const context = [e.details?.exhibitId, e.details?.file]
+        .filter(value => typeof value === 'string' && value).join(' / ');
+    return context ? `${message} (${context})` : message;
 }
 
 function updateDraftWarnings() {
@@ -1431,6 +1435,7 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
         if (['title', 'url', 'description'].includes(event.target.name)) draft[event.target.name] = event.target.value;
         delete draft.error;
         delete draft.errorTarget;
+        delete draft.errorDetails;
         form.querySelector('.link-error').hidden = true;
         persistLinks(kind);
     });
@@ -1449,6 +1454,7 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
         form.querySelector('button[type=submit]').textContent = t('saving');
         form.querySelectorAll(controls).forEach(input => { input.disabled = true; });
         delete draft.errorTarget;
+        delete draft.errorDetails;
         try {
             const description = draft.description.trim();
             let payload;
@@ -1457,7 +1463,7 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
                 payload = { action: 'putExhibitLink', targetId: draft.targetId };
             } else {
                 const title = draft.title.trim();
-                if (!title) throw Error('invalidInput');
+                if (!title) throw Error('invalidLinkTitle');
                 const url = documentUrl(draft.url);
                 if (!url) throw Error('invalidUrl');
                 draft.url = url;
@@ -1482,7 +1488,7 @@ function bindLinkComposer(form, id, draft, collapsed, { batch = false, relations
             acceptSnapshot(result.snapshot);
             announce(batch ? selectionCount('savedToExhibits', targets.length) : t('saved'));
         } catch (error) {
-            draft.errorTarget = error.details?.exhibitId;
+            draft.errorDetails = error.details;
             const stale = batch && error.key === 'conflict';
             draft.error = stale ? 'batchLinkConflict' : error.key || error.message || 'storage';
             if (stale) await refresh();
@@ -1506,7 +1512,7 @@ function noteLinkDialog() {
 }
 
 function composerError(draft) {
-    return errorText({ key: draft.error, details: { exhibitId: draft.errorTarget } });
+    return errorText({ key: draft.error, details: draft.errorDetails ?? { exhibitId: draft.errorTarget } });
 }
 
 function newDraft(e, n = null) {
@@ -1643,6 +1649,7 @@ function renderComposer() {
         ev.preventDefault();
         if (d.readingImages || d.saving) return;
         delete d.errorTarget;
+        delete d.errorDetails;
         if (!d.body.trim() && !d.images.length && !d.existingImages.length) {
             d.error = 'bodyRequired';
             renderComposer();
@@ -1664,6 +1671,7 @@ async function addImages(files, id) {
     draft.readingImages = true;
     delete draft.error;
     delete draft.errorTarget;
+    delete draft.errorDetails;
     const redraw = () => {
         if (drafts[id] === draft && composerKey() === id && tab === 'notes' && !edit && $('#composer-slot')) renderComposer();
     };
@@ -1689,6 +1697,7 @@ async function postNote(id) {
     if (!d || d.saving || d.readingImages) return;
     if (!d.signing) return;
     delete d.errorTarget;
+    delete d.errorDetails;
     if (!d.signature.trim()) {
         d.error = 'signatureRequired';
         renderComposer();
@@ -1732,8 +1741,8 @@ async function postNote(id) {
         announce(batch ? selectionCount('savedToExhibits', targets.length) : t('saved'));
     } catch (error) {
         d.error = error.key || 'storage';
-        d.errorTarget = error.details?.exhibitId;
-        d.conflict = !batch && error.status === 409;
+        d.errorDetails = error.details;
+        d.conflict = !batch && error.key === 'conflict';
         persistDrafts();
     } finally {
         d.saving = false;
@@ -1794,7 +1803,7 @@ function renderEditBar() {
         <div class="edit-history">${iconButton('undo', 'undo', 'undo-2', !edit.undoStack.length || editSave?.saving ? 'disabled' : '', 'undoEditHint')}${iconButton('redo', 'redo', 'redo-2', !edit.redoStack.length || editSave?.saving ? 'disabled' : '', 'redoEditHint')}</div></div>
         ${signing ? `<label class="sr-only" for="edit-signature">${esc(t('signature'))}</label><input id="edit-signature" ${editHelp('editSignatureHint')} autocomplete="off" maxlength="120" placeholder="${esc(t('yourName'))}" value="${esc(editSave.signature)}" aria-describedby="edit-save-error">` : ''}
         <div class="edit-session-actions" role="group" aria-label="${esc(t('editStructure'))}">${button('cancel', signing ? 'cancelEditSignature' : 'cancelEdit', 'quiet', editHelp(signing ? 'cancelSignatureHint' : 'cancelEditHint'))}<button type="button" class="primary" data-action="${signing ? 'confirmEditSave' : 'saveExit'}" ${editHelp(creation ? 'finishCreation' : editConflict ? 'resolveChanges' : signing ? 'saveEditHint' : 'signEditHint')} ${editSave?.saving || creation || editConflict || !dirty || (signing && !editSave.signature.trim()) ? 'disabled' : ''}>${esc(t(editSave?.saving ? 'saving' : 'saveAll'))}</button></div>
-        <div class="error" id="edit-save-error" role="alert" ${editSave?.error ? '' : 'hidden'}><span>${esc(editSave?.error ? t(editSave.error === 'conflict' ? 'editConflictHint' : editSave.error) : '')}</span>${editSave?.error === 'conflict' ? button('resolveChanges', 'structureConflict', 'quiet') : ''}</div>`;
+        <div class="error" id="edit-save-error" role="alert" ${editSave?.error ? '' : 'hidden'}><span>${esc(editSave?.error ? errorText({ key: editSave.error === 'conflict' ? 'editConflictHint' : editSave.error, details: editSave.errorDetails }) : '')}</span>${editSave?.error === 'conflict' ? button('resolveChanges', 'structureConflict', 'quiet') : ''}</div>`;
     el.insertAdjacentHTML('beforeend', draftWarning('edit'));
     $('#edit-signature')?.addEventListener('input', event => {
         editSave.signature = event.target.value;
@@ -2103,7 +2112,7 @@ async function changeStatus(chosenStatus) {
         acceptSnapshot(result.snapshot);
         announce(t('saved'));
     } catch (error) {
-        if (error.status === 409) {
+        if (error.key === 'conflict') {
             try {
                 acceptSnapshot(await api.load());
                 announce(t('statusConflict'));
@@ -2617,7 +2626,7 @@ function renameHardware(id, index) {
     const label = hardwareLabel(record, index, data().assets);
     showDialog('renameHardware', `<div class="field"><label for="hardware-name">${esc(t('name'))}</label><input id="hardware-name" name="name" value="${esc(label)}" maxlength="160" autocomplete="off" aria-describedby="hardware-name-hint"><p class="small muted" id="hardware-name-hint">${esc(t('hardwareNameHint'))}</p></div>${footer('apply')}`, form => {
         const name = String(form.get('name') || '').trim();
-        if (new TextEncoder().encode(name).length > 160 || /[\x00-\x1f\x7f]/.test(name)) throw Error('invalidInput');
+        if (new TextEncoder().encode(name).length > 160 || /[\x00-\x1f\x7f]/.test(name)) throw Error('invalidHardwareName');
         closeDialog();
         if (name === label) return;
         applyEdit(state => {
@@ -2824,9 +2833,13 @@ async function confirmEditSave() {
     } catch (error) {
         if (error.name === 'AbortError' || edit !== session || editSave !== save) return;
         save.error = error.key || error.message || 'storage';
+        save.errorDetails = error.details;
         if (error.key === 'conflict') {
             try { await structureConflict(save); }
-            catch (refreshError) { save.error = refreshError.key || refreshError.message || 'offline'; }
+            catch (refreshError) {
+                save.error = refreshError.key || refreshError.message || 'storage';
+                save.errorDetails = refreshError.details;
+            }
         }
     } finally {
         if (editSave === save) {
@@ -2863,7 +2876,7 @@ async function reconcileCancelledSave(session, requestId) {
         const live = await api.load();
         if (edit !== session) return;
         if (await editSaveApplied(session, live, requestId)) finishEditSave(session, live);
-    } catch { announce(t('offline')); }
+    } catch (error) { announce(errorText(error)); }
 }
 
 async function noteConflict() {

@@ -16,7 +16,7 @@ final class HumanFiles
         $this->requests = new RequestCache(realpath($root) ?: $root);
     }
 
-    public static function filename(string $value): string
+    public static function filename(string $value, string $errorKey = 'invalidInput'): string
     {
         if (
             $value === '' || $value !== trim($value) || strlen($value) > 160 || str_starts_with($value, '.') ||
@@ -25,7 +25,7 @@ final class HumanFiles
             preg_match('/[. ]$/u', $value) ||
             preg_match('/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/iu', $value)
         ) {
-            throw new ApiError('invalidInput');
+            throw new ApiError($errorKey);
         }
         return $value;
     }
@@ -269,7 +269,7 @@ final class HumanFiles
         $propertyFile = $this->path($exhibit) . '/properties.json';
         if (!is_link($propertyFile) && is_file($propertyFile)) {
             $body = file_get_contents($propertyFile);
-            if ($body === false) throw new ApiError('storage', 503);
+            if ($body === false) throw new ApiError('storageRead', 503, ['file' => 'properties.json', 'exhibitId' => $exhibit]);
             $fingerprints[] = 'properties.json:' . hash('sha256', $body);
             try {
                 $entries = json_decode($body, false, 128, JSON_THROW_ON_ERROR);
@@ -348,14 +348,14 @@ final class HumanFiles
 
     public function putLink(string $exhibit, ?string $id, string $title, string $url, string $description): void
     {
-        $title = self::filename($title);
+        $title = self::filename($title, 'invalidLinkTitle');
+        $name = self::filename($title . '.url', 'invalidLinkTitle');
         $folder = $exhibit . '/Links';
         $this->directory($folder);
         $old = $id === null ? null : $this->findLink($exhibit, $id);
         if ($id !== null && $old === null) {
             throw new ApiError('notFound', 404);
         }
-        $name = $title . '.url';
         foreach ($this->files($folder, '.url') as $other => $path) {
             if (mb_strtolower($other) === mb_strtolower($name) && $other !== $old) {
                 throw new ApiError('duplicateTitle', 409);
@@ -369,7 +369,7 @@ final class HumanFiles
         $target = @stat($this->path($folder . '/' . $name));
         $sameFile = $source && $target && $source['dev'] === $target['dev'] && $source['ino'] === $target['ino'];
         if ($old !== $name && $sameFile) {
-            if (!is_writable($this->path($folder . '/' . $old))) throw new ApiError('storage', 503);
+            if (!is_writable($this->path($folder . '/' . $old))) throw new ApiError('storageDelete', 503);
             $this->files->remove($this->path($folder . '/' . $old));
         }
         $this->write($folder . '/' . $name, $body, $old !== $name);

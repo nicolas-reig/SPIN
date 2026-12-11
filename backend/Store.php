@@ -51,14 +51,14 @@ final class Store
     {
         foreach ([$assets, $exhibits] as $root) {
             if (!is_dir($root) && !mkdir($root, 0775, true)) {
-                throw new ApiError('storage', 503);
+                throw new ApiError('storageDirectory', 503);
             }
             if (is_link($root)) {
                 throw new ApiError('invalidPath');
             }
         }
-        $this->assets = realpath($assets) ?: throw new ApiError('storage', 503);
-        $this->exhibits = realpath($exhibits) ?: throw new ApiError('storage', 503);
+        $this->assets = realpath($assets) ?: throw new ApiError('storageRead', 503);
+        $this->exhibits = realpath($exhibits) ?: throw new ApiError('storageRead', 503);
         $webapp = realpath(dirname(__DIR__));
         foreach ([$this->assets, $this->exhibits] as $root) {
             if ($root === $webapp || str_starts_with($root, $webapp . '/')) {
@@ -69,10 +69,10 @@ final class Store
         $this->human = new HumanFiles($this->exhibits, $this->files);
     }
 
-    public static function text(mixed $value, int $max = 200, bool $required = true): string
+    public static function text(mixed $value, int $max = 200, bool $required = true, string $errorKey = 'invalidInput'): string
     {
         if (!is_string($value) || strlen($value) > $max || ($required && trim($value) === '')) {
-            throw new ApiError('invalidInput');
+            throw new ApiError($errorKey);
         }
         return trim($value);
     }
@@ -82,14 +82,14 @@ final class Store
         if (!is_string($value) || trim($value) === '') {
             throw new ApiError('signatureRequired');
         }
-        $signature = self::text($value, 120);
-        HumanFiles::filename($signature);
+        $signature = self::text($value, 120, errorKey: 'invalidSignature');
+        HumanFiles::filename($signature, 'invalidSignature');
         return $signature;
     }
 
     public static function url(mixed $value): string
     {
-        $url = self::text($value, 2048);
+        $url = self::text($value, 2048, errorKey: 'invalidUrl');
         $hasScheme = preg_match('/^[a-z][a-z0-9+.-]*:/i', $url) === 1;
         $hostWithPort = !str_contains($url, '://') && preg_match('~^[^/?#:]+\.[^/?#:]*:\d*(?:[/?#]|$)~', $url) === 1;
         if (!$hasScheme || $hostWithPort) {
@@ -204,18 +204,19 @@ final class Store
     }
 
     /** @return array<array-key, mixed> Decoded metadata, or an empty array if the file is absent. */
-    private function readJson(string $path): array
+    private function readJson(string $path, ?string $exhibitId = null): array
     {
         if (is_link($path)) throw new ApiError('invalidPath');
         if (!is_file($path)) return [];
+        $details = ['file' => basename($path), 'exhibitId' => $exhibitId];
         $body = file_get_contents($path);
-        if ($body === false) throw new ApiError('storage', 503);
+        if ($body === false) throw new ApiError('storageRead', 503, $details);
         try {
             $data = self::decodeJson($body);
         } catch (JsonException) {
-            throw new ApiError('invalidMetadata', 503);
+            throw new ApiError('invalidMetadata', 503, $details);
         }
-        if (!is_array($data)) throw new ApiError('invalidMetadata', 503);
+        if (!is_array($data)) throw new ApiError('invalidMetadata', 503, $details);
         return $data;
     }
 
@@ -573,7 +574,7 @@ final class Store
         foreach ($this->exhibitDirectories() as $id) {
             $path = $this->path($this->exhibits, $id . '/.exhibit.json');
             $raw = is_file($path) ? file_get_contents($path) : '';
-            $meta = $this->readJson($path);
+            $meta = $this->readJson($path, $id);
             $stableId = $meta['id'] ?? null;
             if ($stableId === null || $stableId === '') {
                 $stableId = $meta['id'] = bin2hex(random_bytes(16));
@@ -581,7 +582,7 @@ final class Store
                 $raw = file_get_contents($path);
             }
             if (!self::validStableId($stableId) || isset($stableIds[$stableId])) {
-                throw new ApiError('invalidMetadata', 503);
+                throw new ApiError('invalidExhibitMetadataId', 503, ['file' => '.exhibit.json', 'exhibitId' => $id]);
             }
             $stableIds[$stableId] = true;
             $assignedFloor = isset($meta['floor']) ? (string)$meta['floor'] : null;
@@ -711,8 +712,8 @@ final class Store
 
     private static function hardwareName(mixed $name): string
     {
-        $name = self::text($name ?? '', 160, false);
-        if (preg_match('/[\x00-\x1f\x7f]/', $name)) throw new ApiError('invalidInput');
+        $name = self::text($name ?? '', 160, false, 'invalidHardwareName');
+        if (preg_match('/[\x00-\x1f\x7f]/', $name)) throw new ApiError('invalidHardwareName');
         return $name;
     }
 
@@ -913,7 +914,7 @@ final class Store
             }
             if ($target !== $previous && isset($links[$target])) throw new ApiError('duplicateExhibitLink', 409);
             if ($target !== $previous && $previous !== null) unset($links[$previous]);
-            $links[$target] = ['targetId' => $target, 'description' => self::text($payload['description'] ?? '', 1000, false)];
+            $links[$target] = ['targetId' => $target, 'description' => self::text($payload['description'] ?? '', 1000, false, 'invalidLinkDescription')];
         }
         $path = $this->path($this->exhibits, $source['id'] . '/.exhibit.json');
         $meta = (array)json_decode(file_get_contents($path), false, 128, JSON_THROW_ON_ERROR);
@@ -930,7 +931,10 @@ final class Store
     {
         self::requestId($payload['requestId'] ?? null);
         $action = $payload['action'] ?? '';
-        if (!is_string($action)) throw new ApiError('invalidInput');
+        if (!in_array($action, ['hardwareChoice', 'structure', 'status', 'putLink', 'deleteLink',
+            'putProperties', 'putExhibitLink', 'deleteExhibitLink', 'note', 'correctNote', 'deleteNote'], true)) {
+            throw new ApiError('invalidAction');
+        }
         if ($action === 'hardwareChoice') return $this->recordHardwareChoice($payload['model'] ?? null);
         $relationship = in_array($action, ['putExhibitLink', 'deleteExhibitLink'], true);
         $signed = !$relationship && !in_array($action, ['status', 'putLink', 'deleteLink', 'putProperties'], true);
@@ -1036,13 +1040,13 @@ final class Store
         } elseif ($action === 'putLink') {
             $this->human->putLink(
                 $id,
-                isset($payload['linkId']) ? self::text($payload['linkId']) : null,
-                self::text($payload['title'] ?? null),
+                isset($payload['linkId']) ? self::text($payload['linkId'], 200, errorKey: 'invalidId') : null,
+                self::text($payload['title'] ?? null, 200, errorKey: 'invalidLinkTitle'),
                 self::url($payload['url'] ?? null),
-                self::text($payload['description'] ?? '', 1000, false)
+                self::text($payload['description'] ?? '', 1000, false, 'invalidLinkDescription')
             );
         } elseif ($action === 'deleteLink') {
-            $this->human->deleteLink($id, self::text($payload['linkId'] ?? null));
+            $this->human->deleteLink($id, self::text($payload['linkId'] ?? null, 200, errorKey: 'invalidId'));
         } elseif ($action === 'status') {
             if (($payload['baseRevision'] ?? null) !== $record['revision']) {
                 throw new ApiError('conflict', 409);
@@ -1061,12 +1065,10 @@ final class Store
             $note = null;
             if ($action === 'note') {
                 $images = $payload['images'] ?? [];
-                if (!is_array($images) || count($images) > 8) {
-                    throw new ApiError('invalidImage');
-                }
+                if (!is_array($images)) throw new ApiError('invalidImage');
                 $note = [
                     'id' => $payload['requestId'],
-                    'body' => self::text($payload['body'] ?? '', 50000, false),
+                    'body' => self::text($payload['body'] ?? '', 50000, false, 'invalidPostBody'),
                     'images' => $images
                 ];
                 if ($note['body'] === '' && !$images && !$uploads) {
@@ -1078,15 +1080,15 @@ final class Store
                     throw new ApiError('notFound', 404);
                 }
                 if ($action === 'correctNote') {
-                    $note['body'] = self::text($payload['body'] ?? '', 50000, false);
+                    $note['body'] = self::text($payload['body'] ?? '', 50000, false, 'invalidPostBody');
                     $note['images'] = $payload['images'] ?? [];
-                    if (!is_array($note['images']) || count($note['images']) > 8 ||
-                        ($note['body'] === '' && !$note['images'] && !$uploads)) {
+                    if (!is_array($note['images'])) throw new ApiError('invalidImage');
+                    if ($note['body'] === '' && !$note['images'] && !$uploads) {
                         throw new ApiError('bodyRequired');
                     }
                 }
             }
-            if (count($note['images']) + count($uploads) > 8) throw new ApiError('invalidImage');
+            if (count($note['images']) + count($uploads) > 8) throw new ApiError('tooManyImages');
             foreach ($uploads as $upload) {
                 $photo = $this->human->savePhoto($id, $signature,
                     self::requestId($upload['requestId'] ?? null), $upload['bytes'], $upload['mime']);
@@ -1116,7 +1118,7 @@ final class Store
             return;
         }
         $path = $this->path($this->exhibits, $id . '/.exhibit.json');
-        $meta = $this->readJson($path);
+        $meta = $this->readJson($path, $id);
         $meta['status'] = $status;
         if (array_key_exists('views', $meta)) {
             $meta['views'] = (object)self::readViews($meta['views']);
@@ -1151,7 +1153,7 @@ final class Store
     public function asset(string $kind, string $id): array
     {
         if ($kind === 'image') {
-            return $this->human->photo(self::text($id));
+            return $this->human->photo(self::text($id, 200, errorKey: 'invalidId'));
         }
         if ($kind !== 'model' || !in_array($id, $this->modelFiles(), true)) {
             throw new ApiError('notFound', 404);
@@ -1159,7 +1161,7 @@ final class Store
         $path = $this->path($this->assets, $id);
         $bytes = file_get_contents($path);
         if ($bytes === false) {
-            throw new ApiError('storage', 503);
+            throw new ApiError('storageRead', 503);
         }
         self::validateGlb($bytes);
         return ['path' => $path, 'mime' => 'model/gltf-binary'];

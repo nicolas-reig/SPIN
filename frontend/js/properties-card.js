@@ -6,6 +6,23 @@ const fields = [['name', 'propertyName', 32], ['value', 'propertyValue', 64]];
 const blank = () => ({ name: '', value: '', added: true });
 const hasDisplayColon = (field, text) => field === 'name' && Boolean(text.trim()) && !text.includes(':');
 
+function revealPropertyGrip(row, pointerX) {
+    const grip = row.querySelector('.property-grip');
+    const gripBox = grip.getBoundingClientRect();
+    const nearGrip = pointerX >= gripBox.left - 8 && pointerX <= gripBox.right + 8;
+    let overlapsName = false;
+    if (!nearGrip) {
+        const name = row.querySelector('.property-name .property-field-mirror');
+        const cover = grip.querySelector('.property-grip-background').getBoundingClientRect();
+        // Measure the actual wrapped lines rather than the full width of the field.
+        const text = document.createRange();
+        text.selectNodeContents(name);
+        overlapsName = [...text.getClientRects()].some(line => line.left < cover.right &&
+            line.right > cover.left && line.top < cover.bottom && line.bottom > cover.top);
+    }
+    row.toggleAttribute('data-grip-revealed', !overlapsName);
+}
+
 export function bindPropertiesCard(card, record, { drafts, collapsed, persist, save, errorText, afterCommit }) {
     const key = record.stableId || record.id;
     let baseline = record.properties || [];
@@ -13,7 +30,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
     const startDraft = () => drafts[key] ||= {
         original: baseline, rows: baseline.map(property => ({ ...property }))
     };
-    let drag;
+    let drag, pointerX;
 
     function paint() {
         const current = draft();
@@ -30,11 +47,12 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                     <span class="sr-only" id="property-reorder-hint">${esc(t('reorderPropertyHint'))}</span>
                     <div class="properties-list">${rows.map(({ name, value }, index) => `<div class="property-row" data-property-row="${index}">
                         <button type="button" class="icon-button property-grip" aria-label="${esc(t('reorderProperty').replace('{name}', name.trim() || String(index + 1)))}"
-                            aria-describedby="property-reorder-hint">${icon('grip-horizontal')}</button>
+                            aria-describedby="property-reorder-hint"><span class="property-grip-background" aria-hidden="true"></span>${icon('grip-horizontal')}</button>
                         ${fields.map(([field, label, limit]) => {
                             const valueText = field === 'name' ? name : value;
                             const text = esc(valueText);
-                            return `<div class="property-field property-${field}" data-property-text="${text}" ${hasDisplayColon(field, valueText) ? 'data-property-colon' : ''}>
+                            return `<div class="property-field property-${field}" ${hasDisplayColon(field, valueText) ? 'data-property-colon' : ''}>
+                                <span class="property-field-mirror" aria-hidden="true">${text}</span>
                                 <textarea data-property-field="${field}" rows="1" wrap="soft"
                                     aria-label="${esc(t(label))}" placeholder="${esc(t(label))}" maxlength="${limit * 2}"
                                     autocomplete="off">${text}</textarea>
@@ -98,10 +116,12 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             input.setSelectionRange(selectionStart, selectionEnd);
         }
         const container = input.parentElement;
-        container.dataset.propertyText = text;
+        container.querySelector('.property-field-mirror').textContent = text;
         container.toggleAttribute('data-property-colon', hasDisplayColon(field, text));
+        const row = input.closest('[data-property-row]');
+        if (row.matches(':hover') && pointerX !== undefined) revealPropertyGrip(row, pointerX);
         const current = startDraft();
-        current.rows[input.closest('[data-property-row]').dataset.propertyRow][field] = text;
+        current.rows[row.dataset.propertyRow][field] = text;
         delete current.error;
         const alert = card.querySelector('.properties-error');
         alert.hidden = true;
@@ -168,7 +188,13 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
         drag = { from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId };
     });
     card.addEventListener('pointermove', event => {
-        if (drag?.id !== event.pointerId || Math.abs(drag.y - event.clientY) < 5) return;
+        if (!drag) {
+            pointerX = event.clientX;
+            const row = event.target.closest('[data-property-row]');
+            if (row) revealPropertyGrip(row, pointerX);
+            return;
+        }
+        if (drag.id !== event.pointerId || Math.abs(drag.y - event.clientY) < 5) return;
         const rows = [...card.querySelectorAll('[data-property-row]')];
         drag.to = rows.findIndex(row => {
             const bounds = row.getBoundingClientRect();

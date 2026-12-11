@@ -1489,7 +1489,6 @@ button.properties-heading {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 6px;
 }
 
 /* The mirror sizes the editor to its soft-wrapped text. */
@@ -1497,7 +1496,7 @@ button.properties-heading {
     display: grid;
     min-width: 0;
     font-size: .875rem;
-    line-height: 1.4;
+    line-height: 1.2;
 }
 
 .property-name {
@@ -1505,14 +1504,14 @@ button.properties-heading {
     text-align: right;
 }
 
-.property-field::after,
+.property-field-mirror,
 .property-field textarea {
     grid-area: 1 / 1;
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    min-height: 36px;
-    padding: 8px 6px;
+    min-height: 26px;
+    padding: 3px;
     border: 1px solid transparent;
     font: inherit;
     text-align: inherit;
@@ -1520,9 +1519,12 @@ button.properties-heading {
     overflow-wrap: anywhere;
 }
 
-.property-field::after {
-    content: attr(data-property-text) " ";
+.property-field-mirror {
     visibility: hidden;
+}
+
+.property-field-mirror::after {
+    content: " ";
 }
 
 .property-name[data-property-colon] {
@@ -1530,7 +1532,7 @@ button.properties-heading {
 }
 
 .property-name[data-property-colon] textarea,
-.property-name[data-property-colon]::after {
+.property-name[data-property-colon] .property-field-mirror {
     padding-inline-end: 0;
 }
 
@@ -1538,7 +1540,7 @@ button.properties-heading {
     content: ":";
     grid-area: 1 / 2;
     align-self: end;
-    padding: 9px 7px 9px 0;
+    padding: 4px 2px 4px 0;
 }
 
 .property-field textarea {
@@ -1546,6 +1548,10 @@ button.properties-heading {
     overflow: hidden;
     resize: none;
     background: transparent;
+}
+
+.property-field textarea::placeholder {
+    opacity: .55;
 }
 
 .property-field textarea:hover,
@@ -1560,7 +1566,8 @@ button.properties-heading {
     top: 50%;
     transform: translateY(-50%);
     width: 28px;
-    min-height: 36px;
+    height: 26px;
+    min-height: 26px;
     color: var(--muted);
     cursor: grab;
     touch-action: none;
@@ -1568,21 +1575,20 @@ button.properties-heading {
     pointer-events: none;
 }
 
-.property-row:hover .property-grip,
+.property-row[data-grip-revealed]:hover .property-grip,
 .property-grip:focus-visible {
     opacity: 1;
     pointer-events: auto;
     background: transparent;
 }
 
-.property-grip::before {
+.property-grip-background {
     position: absolute;
     z-index: -1;
     inset: 0 -16px 0 0;
     border-radius: inherit;
     background: linear-gradient(to right, #fff 28px, #fff0);
     pointer-events: none;
-    content: "";
 }
 
 .property-grip:active {

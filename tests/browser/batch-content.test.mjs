@@ -547,6 +547,9 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.ok(Math.abs(nameBox.x - cardBox.x - cardInset) < 1, 'Rows share the documentation card inset');
         assert.ok(Math.abs(columnSplit - cardBox.x - cardBox.width / 2) < 1, 'The column split is centered');
         assert.equal(await firstName.evaluate(input => getComputedStyle(input).textAlign), 'right');
+        assert.ok(nameBox.height < 30, 'Single-line fields fit in a compact row');
+        assert.ok(valueBox.x - (nameBox.x + nameBox.width) < 2, 'The fields sit close together');
+        assert.equal(await firstName.evaluate(input => getComputedStyle(input, '::placeholder').opacity), '0.55');
         assert.equal(await card.locator('[data-property-row]').first().evaluate(row => getComputedStyle(row).borderTopWidth), '0px');
 
         const longName = 'W'.repeat(32), longValue = 'M'.repeat(64);
@@ -556,6 +559,15 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.ok((await firstValue.boundingBox()).height > valueBox.height, 'Long values wrap');
         assert.equal(await firstName.inputValue(), longName);
         assert.equal(await firstValue.inputValue(), longValue);
+        const firstGrip = card.locator('.property-grip').first();
+        const gripOpacity = () => firstGrip.evaluate(button => getComputedStyle(button).opacity);
+        await firstValue.hover();
+        assert.equal(await gripOpacity(), '0', 'The grip stays hidden over a long name when hovering the value');
+        const longRow = await card.locator('[data-property-row]').first().boundingBox();
+        await page.mouse.move(longRow.x + 12, longRow.y + 3);
+        assert.equal(await gripOpacity(), '1', 'Hovering near the grip in X reveals it from anywhere in the row');
+        await firstValue.hover();
+        assert.equal(await gripOpacity(), '0');
 
         const colon = name => name.evaluate(input => getComputedStyle(input.parentElement, '::before').content);
         await names.first().fill('Serial');
@@ -590,7 +602,7 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await opacity(), '0');
         await values.first().hover();
         assert.equal(await opacity(), '1', 'Hovering the value field reveals the handle for the entire row');
-        const gripFade = await grip.evaluate(button => getComputedStyle(button, '::before').backgroundImage);
+        const gripFade = await grip.locator('.property-grip-background').evaluate(cover => getComputedStyle(cover).backgroundImage);
         assert.match(gripFade, /^linear-gradient\(to right, rgb\(255, 255, 255\) 28px, rgba\(255, 255, 255, 0\)\)$/);
         const source = await grip.boundingBox();
         const target = await rows.nth(1).boundingBox();

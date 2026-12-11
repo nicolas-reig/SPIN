@@ -505,41 +505,87 @@ test('the exhibit picker searches and ranks targets while regular links stay ava
     }
 });
 
-test('the per-exhibit properties card stays first and supports adding, editing and removing values', async () => {
+test('properties stay above the link composer and can be edited and reordered in place', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
     try {
         await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
         const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const file = path.join(installation.root, 'Exponate', exhibit.id, 'properties.json');
+        const readProperties = async () => JSON.parse(await readFile(file, 'utf8'));
         const page = await context.newPage();
         await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
-        await page.getByRole('tab', { name: 'Documentation' }).click();
+        const documentation = page.getByRole('tab', { name: 'Documentation' });
+        await documentation.click();
         const card = page.locator('#inspector-content > .properties-card:first-child');
-        await card.getByRole('button', { name: 'Add property' }).waitFor();
-        assert.equal(await card.locator('[data-toggle-properties]').count(), 0);
+        const add = card.getByRole('button', { name: 'Add property' });
+        const toggle = card.getByRole('button', { name: 'Properties', exact: true });
+        const names = card.getByRole('textbox', { name: 'Property', exact: true });
+        const values = card.getByRole('textbox', { name: 'Value', exact: true });
+        const save = async action => {
+            const response = page.waitForResponse(item => item.request().method() === 'POST' &&
+                item.request().postDataJSON().action === 'putProperties');
+            await action();
+            assert.equal((await response).ok(), true);
+            await page.locator('.properties-card:not([inert])').waitFor();
+        };
 
+        await add.waitFor();
+        assert.equal(await toggle.count(), 0);
         await page.locator('#link-title').click();
         await page.locator('#link-url').waitFor();
-        await card.getByRole('button', { name: 'Add property' }).click();
-        const dialog = page.locator('dialog');
-        await dialog.getByLabel('Property', { exact: true }).fill('Serial');
-        await dialog.getByLabel('Value', { exact: true }).fill('AX-007');
-        await dialog.getByRole('button', { name: 'Save' }).click();
-        await card.getByText('AX-007', { exact: true }).waitFor();
+        await add.click();
+        assert.equal(await names.first().inputValue(), '');
+        assert.equal(await values.first().inputValue(), '');
+        assert.equal(await page.locator('dialog[open]').count(), 0);
+        await names.first().fill('Serial');
+        await values.first().fill('AX-007');
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
         assert.equal(await page.locator('#link-url').isVisible(), true);
-        const toggle = card.getByRole('button', { name: 'Properties', exact: true });
         await toggle.press('Enter');
         assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
-        assert.equal(await card.getByText('AX-007', { exact: true }).isHidden(), true);
+        assert.equal(await values.first().isHidden(), true);
         await toggle.press('Enter');
 
-        await card.getByRole('button', { name: 'Edit property: Serial' }).click();
-        await dialog.getByLabel('Value', { exact: true }).fill('AX-009');
-        await dialog.getByRole('button', { name: 'Save' }).click();
-        await card.getByText('AX-009', { exact: true }).waitFor();
-        await card.getByRole('button', { name: 'Remove property: Serial' }).click();
-        await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+        await values.first().clear();
+        await names.first().focus();
+        assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
+        await values.first().fill('AX-009');
+        await add.click();
+        await names.nth(1).fill('Location');
+        await values.nth(1).fill('North');
+        await save(() => values.nth(1).press('Enter'));
+        const serial = { name: 'Serial', value: 'AX-009' };
+        const location = { name: 'Location', value: 'North' };
+        assert.deepEqual(await readProperties(), [serial, location]);
+
+        const rows = card.locator('[data-property-row]');
+        const grip = rows.first().getByRole('button', { name: 'Reorder property Serial' });
+        const opacity = () => grip.evaluate(node => getComputedStyle(node).opacity);
+        await page.mouse.move(0, 0);
+        assert.equal(await opacity(), '0');
+        await values.first().hover();
+        assert.equal(await opacity(), '1', 'Hovering the value field reveals the handle for the entire row');
+        const source = await grip.boundingBox();
+        const target = await rows.nth(1).boundingBox();
+        await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(target.x + 12, target.y + target.height - 2, { steps: 5 });
+        await page.mouse.up();
+        assert.equal(await names.first().inputValue(), 'Location');
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), [location, serial]);
+        await rows.first().getByRole('button').press('ArrowDown');
+        assert.equal(await names.first().inputValue(), 'Serial');
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), [serial, location]);
+
+        await values.first().clear();
+        await names.nth(1).clear();
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), []);
         await toggle.waitFor({ state: 'detached' });
-        await card.getByRole('button', { name: 'Add property' }).waitFor();
+        await add.waitFor();
     } finally {
         await context.close();
     }

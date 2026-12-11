@@ -164,6 +164,8 @@ An exhibit can contain:
 
 These subfolders can be absent or empty. Create a folder directly in the exhibits root to add an unplaced exhibit. Its directory name is its title. SPIN assigns an ID on first read and creates `.exhibit.json` if needed. Posts and documentation shortcuts are available immediately, with status **Ok**, no assigned floor and no hardware by default. The service account needs write access to assign IDs.
 
+Edit names and values directly in the Properties card. Use **+** to add a row. Changes save when you leave the card or press Enter. Clearing either field removes an existing row when the change saves. Drag a row by its handle, or focus the handle and use the Up or Down arrow key. Press Escape to discard unsaved changes.
+
 The Properties card at the top of Documentation reads `properties.json` from the exhibit folder. The file is a UTF-8 JSON array and the card follows its order. Each entry must have a nonblank string `name` (up to 32 Unicode characters) and `value` (up to 64). Names are unique regardless of capitalization. Use `[]` for an empty card. When joining exhibits with separate properties files, the retained folder uses `properties.json` and colliding files follow the normal numbered rename rule.
 
 ```json

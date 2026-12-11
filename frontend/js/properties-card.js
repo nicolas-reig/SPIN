@@ -1,0 +1,174 @@
+import { escape as esc } from './html.js';
+import { icon } from './icons.js';
+import { t } from './locale.js';
+
+const fields = [['name', 'propertyName', 32], ['value', 'propertyValue', 64]];
+const blank = () => ({ name: '', value: '', added: true });
+
+export function bindPropertiesCard(card, record, { drafts, collapsed, persist, save, errorText, afterCommit }) {
+    const key = record.stableId || record.id;
+    let baseline = record.properties || [];
+    const draft = () => drafts[key];
+    const startDraft = () => drafts[key] ||= {
+        original: baseline, rows: baseline.map(property => ({ ...property }))
+    };
+    let drag;
+
+    function paint() {
+        const current = draft();
+        card.inert = Boolean(current?.saving);
+        const rows = current?.rows || baseline;
+        const open = rows.length > 0 && !collapsed.has(key);
+        const label = `<span class="link-group-label">${esc(t('properties'))}</span>`;
+        const add = `<button type="button" class="icon-button" data-add-property aria-label="${esc(t('addProperty'))}" title="${esc(t('addProperty'))}">${icon('plus')}</button>`;
+        card.classList.toggle('properties-pill', !open);
+        card.innerHTML = `
+            ${rows.length ? `<button type="button" class="properties-heading" data-toggle-properties aria-expanded="${open}" aria-controls="exhibit-properties">
+                ${label}${icon('chevron-right', 'disclosure-icon')}</button>
+                <div class="properties-body" id="exhibit-properties" ${open ? '' : 'hidden'}>
+                    <span class="sr-only" id="property-reorder-hint">${esc(t('reorderPropertyHint'))}</span>
+                    <div class="properties-list">${rows.map(({ name, value }, index) => `<div class="property-row" data-property-row="${index}">
+                        <button type="button" class="icon-button property-grip" aria-label="${esc(t('reorderProperty').replace('{name}', name.trim() || String(index + 1)))}"
+                            aria-describedby="property-reorder-hint">${icon('grip-horizontal')}</button>
+                        ${fields.map(([field, label, limit]) => `<input data-property-field="${field}" type="text"
+                            aria-label="${esc(t(label))}" placeholder="${esc(t(label))}" maxlength="${limit * 2}"
+                            autocomplete="off" value="${esc(field === 'name' ? name : value)}">`).join('')}
+                    </div>`).join('')}</div>
+                    <div class="properties-add">${add}</div>
+                </div>` : `<div class="properties-heading">${label}${add}</div>`}
+            <p class="link-error properties-error" role="alert" ${current?.error ? '' : 'hidden'}>${esc(current?.error || '')}</p>`;
+    }
+
+    async function commit() {
+        const current = draft();
+        if (!current || current.saving || drag) return;
+        const complete = [];
+        const partial = [];
+        for (const row of current.rows) {
+            const name = row.name.trim(), value = row.value.trim();
+            if (name && value) complete.push({ name, value });
+            else if (row.added && (name || value)) partial.push(row);
+        }
+        try {
+            if (complete.some(row => fields.some(([key, , limit]) =>
+                [...row[key]].length > limit || /\p{Cc}/u.test(row[key])))) throw Error('invalidProperty');
+            if (JSON.stringify(complete) !== JSON.stringify(current.original)) {
+                current.saving = true;
+                card.inert = true;
+                baseline = await save(record, current.original, complete);
+            }
+            if (partial.length) drafts[key] = { original: baseline, rows: [...baseline, ...partial] };
+            else delete drafts[key];
+            persist();
+        } catch (error) {
+            current.error = errorText(error);
+            persist();
+        } finally {
+            current.saving = false;
+            paint();
+            afterCommit();
+        }
+    }
+
+    function landed(from, to) {
+        if (from === to) return;
+        const { rows } = startDraft();
+        rows.splice(to, 0, rows.splice(from, 1)[0]);
+        persist();
+        paint();
+        card.querySelector(`[data-property-row="${to}"] .property-grip`).focus({ preventScroll: true });
+    }
+
+    card.addEventListener('input', event => {
+        const field = event.target.dataset.propertyField;
+        if (!field) return;
+        const current = startDraft();
+        current.rows[event.target.closest('[data-property-row]').dataset.propertyRow][field] = event.target.value;
+        delete current.error;
+        const alert = card.querySelector('.properties-error');
+        alert.hidden = true;
+        alert.textContent = '';
+        persist();
+    });
+
+    card.addEventListener('click', event => {
+        if (event.target.closest('[data-add-property]')) {
+            const rows = startDraft().rows;
+            rows.push(blank());
+            collapsed.delete(key);
+            persist();
+            paint();
+            card.querySelector(`[data-property-row="${rows.length - 1}"] input`).focus({ preventScroll: true });
+        } else if (event.target.closest('[data-toggle-properties]')) {
+            if (collapsed.delete(key)) paint();
+            else {
+                collapsed.add(key);
+                void commit();
+                paint();
+            }
+            card.querySelector('[data-toggle-properties]')?.focus({ preventScroll: true });
+        }
+    });
+
+    card.addEventListener('focusout', event => {
+        if (card.contains(event.relatedTarget)) return;
+        setTimeout(() => {
+            if (!card.contains(document.activeElement) && !draft()?.error) void commit();
+        }, 0);
+    });
+
+    card.addEventListener('keydown', async event => {
+        const grip = event.target.closest('.property-grip');
+        if (grip && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault();
+            event.stopPropagation();
+            const from = Number(grip.closest('[data-property-row]').dataset.propertyRow);
+            const to = from + (event.key === 'ArrowUp' ? -1 : 1);
+            if (to >= 0 && to < (draft()?.rows || baseline).length) landed(from, to);
+        } else if (event.key === 'Escape' && draft() && !drag) {
+            event.preventDefault();
+            event.stopPropagation();
+            delete drafts[key];
+            persist();
+            paint();
+            card.querySelector('[data-toggle-properties], [data-add-property]').focus({ preventScroll: true });
+        } else if (event.key === 'Enter' && event.target.matches('input, .property-grip') && !event.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            await commit();
+            if (document.activeElement === document.body) {
+                card.querySelector('[data-toggle-properties], [data-add-property]')?.focus({ preventScroll: true });
+            }
+        }
+    });
+
+    card.addEventListener('pointerdown', event => {
+        const grip = event.target.closest('.property-grip');
+        if (!grip || !event.isPrimary || event.button !== 0) return;
+        const row = grip.closest('[data-property-row]');
+        card.setPointerCapture(event.pointerId);
+        drag = { from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId };
+    });
+    card.addEventListener('pointermove', event => {
+        if (drag?.id !== event.pointerId || Math.abs(drag.y - event.clientY) < 5) return;
+        const rows = [...card.querySelectorAll('[data-property-row]')];
+        drag.to = rows.findIndex(row => {
+            const bounds = row.getBoundingClientRect();
+            return event.clientY < bounds.top + bounds.height / 2;
+        });
+        if (drag.to < 0) drag.to = rows.length;
+        if (drag.to > drag.from) drag.to--;
+        rows.forEach((row, index) => row.classList.toggle('property-drop-target', index === drag.to));
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        card.addEventListener(type, event => {
+            if (drag?.id !== event.pointerId) return;
+            const { from, to } = drag;
+            drag = null;
+            card.querySelector('.property-drop-target')?.classList.remove('property-drop-target');
+            if (type === 'pointerup') landed(from, to);
+        });
+    }
+
+    paint();
+}

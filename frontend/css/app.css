@@ -1490,29 +1490,55 @@ button.properties-heading {
 
 .property-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr);
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     border-top: 1px solid var(--line);
-    font-size: .875rem;
-    overflow-wrap: anywhere;
 }
 
-.property-row dt {
+.property-row input {
+    width: 100%;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 6px;
+    border-color: transparent;
+    background: transparent;
+    font-size: .875rem;
+}
+
+.property-row input[data-property-field="name"] {
     font-weight: 600;
 }
 
-.property-row dd {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin: 0;
+.property-row input:hover,
+.property-row input:focus {
+    border-color: var(--line);
 }
 
-.property-row dt,
-.property-row dd > span {
-    padding-block: 4px;
+.property-grip {
+    width: 28px;
+    min-height: 36px;
+    color: var(--muted);
+    cursor: grab;
+    touch-action: none;
+    opacity: 0;
+}
+
+.property-row:hover .property-grip,
+.property-grip:focus-visible {
+    opacity: 1;
+}
+
+.property-grip:active {
+    cursor: grabbing;
+}
+
+.property-drop-target {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.properties-error {
+    padding: 0 16px 8px;
 }
 
 .properties-add {

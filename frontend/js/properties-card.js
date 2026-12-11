@@ -64,7 +64,9 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                                     autocomplete="off" ${disabled ? 'disabled' : ''}>${text}</textarea>
                             </div>`;
                         }).join('')}
-                    </div>`).join('')}</div>
+                    </div>`).join('')}
+                        <div class="property-drop-indicator" aria-hidden="true" hidden></div>
+                    </div>
                     <div class="properties-add">${add}</div>
                 </div>` : `<div class="properties-heading">${label}${add}</div>`}
             <p class="link-error properties-error" role="alert" ${current?.error ? '' : 'hidden'}>${esc(current?.error || '')}</p>`;
@@ -76,14 +78,17 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
         if (!current || current.saving || drag) return;
         const previousFocus = document.activeElement;
         const complete = [], rows = [];
+        const originalNames = new Set(current.original.map(property => property.name));
         let newRowIndex;
         for (const [index, row] of current.rows.entries()) {
-            const name = row.name.trim(), value = row.value.trim();
+            const enteredName = row.name.trim(), value = row.value.trim();
+            const name = originalNames.has(enteredName) ? enteredName :
+                enteredName.replace(/\p{L}/u, letter => letter.toUpperCase());
             if (name && value) {
                 const property = { name, value };
                 complete.push(property);
                 rows.push({ ...property });
-            } else if (row.added && name) rows.push(row);
+            } else if (row.added && name) rows.push({ ...row, name });
             if (index === addAfter) newRowIndex = rows.length;
         }
         try {
@@ -215,7 +220,11 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
         if (!grip) return;
         const row = grip.closest('[data-property-row]');
         card.setPointerCapture(event.pointerId);
-        drag = { row, from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId, moved: false };
+        const list = row.parentElement;
+        drag = {
+            row, list, indicator: list.querySelector('.property-drop-indicator'),
+            from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId, moved: false
+        };
     });
     card.addEventListener('pointermove', event => {
         if (!drag) {
@@ -230,24 +239,25 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
         drag.moved = true;
         drag.row.classList.add('property-row-dragging');
         drag.row.style.transform = `translateY(${offset}px)`;
-        const rows = [...card.querySelectorAll('[data-property-row]')];
-        drag.to = rows.findIndex(row => {
-            if (row === drag.row) return false;
-            const bounds = row.getBoundingClientRect();
-            return event.clientY < bounds.top + bounds.height / 2;
-        });
-        if (drag.to < 0) drag.to = rows.length;
-        if (drag.to > drag.from) drag.to--;
-        rows.forEach((row, index) => row.classList.toggle('property-drop-target', index === drag.to && row !== drag.row));
+        const targets = [...drag.list.querySelectorAll('[data-property-row]')]
+            .filter(row => row !== drag.row)
+            .map(row => row.getBoundingClientRect());
+        const next = targets.findIndex(bounds => event.clientY < bounds.top + bounds.height / 2);
+        drag.to = next < 0 ? targets.length : next;
+        drag.indicator.hidden = drag.to === drag.from;
+        if (!drag.indicator.hidden) {
+            const boundary = next < 0 ? targets.at(-1).bottom : targets[next].top;
+            drag.indicator.style.top = `${boundary - drag.list.getBoundingClientRect().top}px`;
+        }
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         card.addEventListener(type, event => {
             if (drag?.id !== event.pointerId) return;
-            const { row, from, to } = drag;
+            const { row, from, to, indicator } = drag;
             drag = null;
             row.classList.remove('property-row-dragging');
             row.style.removeProperty('transform');
-            card.querySelector('.property-drop-target')?.classList.remove('property-drop-target');
+            indicator.hidden = true;
             if (type === 'pointerup') landed(from, to);
         });
     }

@@ -575,9 +575,9 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await gripOpacity(), '0');
 
         const colon = name => name.evaluate(input => getComputedStyle(input.parentElement, '::before').content);
-        await names.first().fill('Serial');
+        await names.first().fill('serial');
         assert.equal(await colon(names.first()), '":"');
-        assert.equal(await names.first().inputValue(), 'Serial');
+        assert.equal(await names.first().inputValue(), 'serial');
         await values.first().fill('AX-007');
         await save(() => documentation.focus());
         assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
@@ -620,8 +620,15 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await names.nth(2).inputValue(), 'Location:');
 
         const rows = card.locator('[data-property-row]');
+        const dropIndicator = card.locator('.property-drop-indicator');
         await documentation.focus();
         await rows.nth(2).waitFor({ state: 'detached' });
+        await add.click();
+        await names.nth(2).fill('énergie');
+        await values.nth(2).fill('120 W');
+        await save(() => documentation.focus());
+        const power = { name: 'Énergie', value: '120 W' };
+        assert.deepEqual(await readProperties(), [serial, location, power]);
         const grip = rows.first().getByRole('button', { name: 'Reorder property Serial' });
         const opacity = () => grip.evaluate(node => getComputedStyle(node).opacity);
         await page.mouse.move(0, 0);
@@ -633,27 +640,37 @@ test('properties stay above the link composer and can be edited and reordered in
         const source = await grip.boundingBox();
         const originRow = await rows.first().boundingBox();
         const target = await rows.nth(1).boundingBox();
+        const lastRow = await rows.nth(2).boundingBox();
         const startY = source.y + source.height / 2;
         const endY = target.y + target.height - 2;
         await page.mouse.move(source.x + source.width / 2, startY);
         await page.mouse.down();
+        const indicatorY = async () => {
+            const line = await dropIndicator.boundingBox();
+            return line.y + line.height / 2;
+        };
+        await page.mouse.move(target.x + 80, lastRow.y + lastRow.height - 2, { steps: 5 });
+        assert.ok(Math.abs(await indicatorY() - (lastRow.y + lastRow.height)) < 1, 'The line marks a drop after the last row');
         await page.mouse.move(target.x + 80, endY, { steps: 5 });
+        assert.ok(Math.abs(await indicatorY() - lastRow.y) < 1, 'The line marks the boundary between the two remaining rows');
         const dragged = await rows.first().boundingBox();
         assert.ok(Math.abs(dragged.x - originRow.x) < 1, 'The row does not follow horizontal motion');
         assert.ok(Math.abs(dragged.y - originRow.y - (endY - startY)) < 1, 'The row follows the cursor vertically');
         assert.equal(await rows.first().evaluate(row => getComputedStyle(row).opacity), '0.8');
         await page.mouse.up();
         assert.equal(await card.locator('.property-row-dragging').count(), 0);
+        assert.equal(await dropIndicator.isHidden(), true);
         assert.equal(await names.first().inputValue(), 'Location:');
         await save(() => documentation.focus());
-        assert.deepEqual(await readProperties(), [location, serial]);
+        assert.deepEqual(await readProperties(), [location, serial, power]);
         await rows.first().getByRole('button').press('ArrowDown');
         assert.equal(await names.first().inputValue(), 'Serial');
         await save(() => documentation.focus());
-        assert.deepEqual(await readProperties(), [serial, location]);
+        assert.deepEqual(await readProperties(), [serial, location, power]);
 
         await values.first().clear();
         await names.nth(1).clear();
+        await names.nth(2).clear();
         await save(() => documentation.focus());
         assert.deepEqual(await readProperties(), []);
         await toggle.waitFor({ state: 'detached' });

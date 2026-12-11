@@ -1613,8 +1613,19 @@ button.properties-heading {
     cursor: grabbing;
 }
 
-.property-drop-target {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
+.properties-list {
+    position: relative;
+}
+
+.property-drop-indicator {
+    position: absolute;
+    z-index: 3;
+    inset-inline: 0;
+    height: 2px;
+    transform: translateY(-50%);
+    border-radius: 999px;
+    background: var(--accent);
+    pointer-events: none;
 }
 
 .properties-error {

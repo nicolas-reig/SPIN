@@ -30,7 +30,7 @@ function palettes() {
         <fieldset class="palette-options">
             <legend class="sr-only">${esc(t('colorScheme'))}</legend>
             ${Object.entries(COLOR_SCHEMES).map(([value, scheme]) => `
-                <label class="palette-option">
+                <label class="palette-option${scheme.accessibility ? '' : ' palette-standard'}">
                     <input class="sr-only" id="palette-${value}" type="radio" name="color-scheme" value="${value}" aria-labelledby="palette-title-${value}" aria-describedby="palette-description-${value}" ${value === colorMode() ? 'checked' : ''}>
                     <span class="palette-card">
                         <span class="palette-heading"><strong id="palette-title-${value}">${esc(t('palette_' + value))}</strong><span class="palette-check" aria-hidden="true">${icon('check')}</span></span>

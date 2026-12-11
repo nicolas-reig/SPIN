@@ -485,7 +485,7 @@ for (const [name, viewport] of [
             await page.locator('[data-select]').first().waitFor();
             await page.goto(TEST_ORIGIN + '/accessibility.html');
             await page.locator('.palette-option').first().waitFor();
-            assert.equal(await page.locator('.palette-option').count(), 5);
+            assert.equal(await page.locator('.palette-option').count(), 6);
             await page.screenshot({ path: new URL(name + '-accessibility.png', output).pathname });
             assert.deepEqual(errors, [], 'No browser or console errors');
             assert.deepEqual(audit.errors, [], 'No external requests or transport failures');

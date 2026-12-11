@@ -71,6 +71,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     const metadataPath = path.join(installation.root, 'Exponate', groupedName(first), '.exhibit.json');
     const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
     metadata.models[0].name = 'Control display Ω';
+    metadata.status = 'problem';
     await writeFile(metadataPath, JSON.stringify(metadata));
     const browser = await chromium.launch({
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
@@ -98,7 +99,15 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     const labelSwitch = page.getByRole('switch', { name: 'Area labels' });
     await page.goto(`${TEST_ORIGIN}/index.html?webgl=1&floor=${floor}`);
     await openSettings();
-    assert.equal(await page.locator('.palette-option').count(), 5);
+    assert.equal(await page.locator('.palette-option').count(), 6);
+    const palette = id => page.locator('.palette-option').filter({ has: page.locator('#palette-' + id) });
+    const swatches = id => palette(id).locator('.palette-color').evaluateAll(nodes =>
+        nodes.map(node => getComputedStyle(node).backgroundColor));
+    const defaults = await swatches('default');
+    assert.equal(defaults[1], 'rgb(217, 154, 34)');
+    assert.deepEqual(await swatches('red-progress'), defaults.map((color, index) => index === 1 ? 'rgb(180, 76, 77)' : color));
+    await palette('red-progress').click();
+    assert.equal(await page.getByRole('radio', { name: 'Default with red', exact: true }).isChecked(), true);
     assert.equal(await circleSwitch.getAttribute('aria-checked'), 'false');
     assert.equal(await labelSwitch.getAttribute('aria-checked'), 'false');
     await circleSwitch.press('Space');
@@ -109,6 +118,13 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     const circle = page.locator('[data-map-circle=' + JSON.stringify(groupedName(first)) + ']');
     const label = page.locator('[data-map-group=gallery]');
     await circle.waitFor();
+    const row = page.locator('[data-select=' + JSON.stringify(groupedName(first)) + ']');
+    const status = row.locator('.status-symbol.problem');
+    assert.equal(await page.locator('html').getAttribute('data-color-mode'), 'red-progress');
+    assert.equal(await status.evaluate(dot => getComputedStyle(dot).backgroundColor), 'rgb(180, 76, 77)');
+    assert.equal(await status.getAttribute('aria-label'), 'In progress');
+    assert.equal(await row.locator('.exhibit-status-name').count(), 0);
+    assert.equal(await circle.evaluate(node => getComputedStyle(node).getPropertyValue('--circle-color').trim()), '#b44c4d');
     assert.equal(await label.textContent(), 'Gallery');
     const { x, y, width, height } = await circle.boundingBox();
     assert.ok(width >= 44 && height >= 44);
@@ -140,6 +156,7 @@ test('sidebar settings enable map overlays and reset client data', { timeout: 12
     await dialog.getByRole('button', { name: 'Clear browser data', exact: true }).click();
     await page.locator('.settings-reset-status').waitFor();
     assert.equal(resetRequests, 1);
+    assert.equal(await page.getByRole('radio', { name: 'Default', exact: true }).isChecked(), true);
     assert.equal(await circleSwitch.getAttribute('aria-checked'), 'false');
     assert.equal(await labelSwitch.getAttribute('aria-checked'), 'false');
     assert.deepEqual(await page.evaluate(async () => ({

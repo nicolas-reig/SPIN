@@ -28,7 +28,7 @@ import { CameraControls } from './camera-controls.js';
 import { PanelMotion, inspectorContext } from './panel-motion.js';
 import { editHelp, displayTransformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
 import { icon } from './icons.js';
-import { colorMode, onColorModeChange } from './colors.js';
+import { usesAccessibilityPalette, onColorModeChange } from './colors.js';
 import { safeUrl, documentUrl, opensInBrowser } from './domain.js';
 import { copyText } from './clipboard.js';
 import { DraftStore, hasNoteDraft, hasLinkDraft, batchDraftKey, draftRecipients, editSnapshot, restoreEditSnapshot } from './drafts.js';
@@ -644,7 +644,7 @@ function exhibitLabel(record, editable = false) {
         ? `<button type="button" class="icon-button exhibit-rename" data-rename-exhibit="${esc(record.id)}" aria-label="${esc(t('renameExhibit') + ': ' + text)}" ${editHelp('renameExhibitHint')}>${icon('pencil-line')}</button>` : '';
     return `<span class="exhibit-label">
         <span class="exhibit-name${editable ? ' exhibit-title-line' : ''}" ${editable && !rename ? 'aria-hidden="true"' : ''}>${adaptiveExhibitName(text, rename)}</span>
-        ${!edit && colorMode() !== 'default' ? `<span class="exhibit-status-name">${esc(t(record.status))}</span>` : ''}
+        ${!edit && usesAccessibilityPalette() ? `<span class="exhibit-status-name">${esc(t(record.status))}</span>` : ''}
         ${record.models.length ? '' : `<span class="unplaced-flag" title="${esc(t('unplaced'))}">${esc(t('unplacedShort'))}</span>`}
     </span>`;
 }
@@ -744,7 +744,7 @@ function renderList() {
         </div>`;
         return `
         <div class="exhibit-entry"><button type="button" class="exhibit-row ${active ? 'active' : ''}" data-select="${esc(e.id)}" aria-pressed="${active}" title="${esc([...details, t('multiSelectHint')].join(' · '))}">
-            <span class="status-symbol ${e.status}" ${colorMode() === 'default' ? `aria-label="${esc(t(e.status))}"` : 'aria-hidden="true"'}></span>
+            <span class="status-symbol ${e.status}" ${usesAccessibilityPalette() ? 'aria-hidden="true"' : `aria-label="${esc(t(e.status))}"`}></span>
             ${exhibitLabel(e)}
         </button></div>`;
     };

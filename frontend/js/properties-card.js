@@ -30,9 +30,14 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                     <div class="properties-list">${rows.map(({ name, value }, index) => `<div class="property-row" data-property-row="${index}">
                         <button type="button" class="icon-button property-grip" aria-label="${esc(t('reorderProperty').replace('{name}', name.trim() || String(index + 1)))}"
                             aria-describedby="property-reorder-hint">${icon('grip-horizontal')}</button>
-                        ${fields.map(([field, label, limit]) => `<input data-property-field="${field}" type="text"
-                            aria-label="${esc(t(label))}" placeholder="${esc(t(label))}" maxlength="${limit * 2}"
-                            autocomplete="off" value="${esc(field === 'name' ? name : value)}">`).join('')}
+                        ${fields.map(([field, label, limit]) => {
+                            const text = esc(field === 'name' ? name : value);
+                            return `<div class="property-field property-${field}" data-property-text="${text}">
+                                <textarea data-property-field="${field}" rows="1" wrap="soft"
+                                    aria-label="${esc(t(label))}" placeholder="${esc(t(label))}" maxlength="${limit * 2}"
+                                    autocomplete="off">${text}</textarea>
+                            </div>`;
+                        }).join('')}
                     </div>`).join('')}</div>
                     <div class="properties-add">${add}</div>
                 </div>` : `<div class="properties-heading">${label}${add}</div>`}
@@ -80,10 +85,19 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
     }
 
     card.addEventListener('input', event => {
-        const field = event.target.dataset.propertyField;
+        const input = event.target;
+        const field = input.dataset.propertyField;
         if (!field) return;
+        // Keep properties single-line on disk while allowing the editor to wrap visually.
+        const text = input.value.replace(/[\r\n]/g, ' ');
+        if (input.value !== text) {
+            const { selectionStart, selectionEnd } = input;
+            input.value = text;
+            input.setSelectionRange(selectionStart, selectionEnd);
+        }
+        input.parentElement.dataset.propertyText = text;
         const current = startDraft();
-        current.rows[event.target.closest('[data-property-row]').dataset.propertyRow][field] = event.target.value;
+        current.rows[input.closest('[data-property-row]').dataset.propertyRow][field] = text;
         delete current.error;
         const alert = card.querySelector('.properties-error');
         alert.hidden = true;
@@ -98,7 +112,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             collapsed.delete(key);
             persist();
             paint();
-            card.querySelector(`[data-property-row="${rows.length - 1}"] input`).focus({ preventScroll: true });
+            card.querySelector(`[data-property-row="${rows.length - 1}"] textarea`).focus({ preventScroll: true });
         } else if (event.target.closest('[data-toggle-properties]')) {
             if (collapsed.delete(key)) paint();
             else {
@@ -132,7 +146,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             persist();
             paint();
             card.querySelector('[data-toggle-properties], [data-add-property]').focus({ preventScroll: true });
-        } else if (event.key === 'Enter' && event.target.matches('input, .property-grip') && !event.isComposing) {
+        } else if (event.key === 'Enter' && event.target.matches('textarea, .property-grip') && !event.isComposing) {
             event.preventDefault();
             event.stopPropagation();
             await commit();

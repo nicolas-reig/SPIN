@@ -537,6 +537,22 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await names.first().inputValue(), '');
         assert.equal(await values.first().inputValue(), '');
         assert.equal(await page.locator('dialog[open]').count(), 0);
+        const firstName = names.first(), firstValue = values.first();
+        const nameBox = await firstName.boundingBox();
+        const valueBox = await firstValue.boundingBox();
+        const cardBox = await card.boundingBox();
+        assert.ok(Math.abs(nameBox.x - cardBox.x) < 1, 'The name field reaches the card edge');
+        assert.equal(await firstName.evaluate(input => getComputedStyle(input).textAlign), 'right');
+        assert.equal(await card.locator('[data-property-row]').first().evaluate(row => getComputedStyle(row).borderTopWidth), '0px');
+
+        const longName = 'W'.repeat(32), longValue = 'M'.repeat(64);
+        await firstName.fill(longName);
+        await firstValue.fill(longValue);
+        assert.ok((await firstName.boundingBox()).height > nameBox.height, 'Long names wrap');
+        assert.ok((await firstValue.boundingBox()).height > valueBox.height, 'Long values wrap');
+        assert.equal(await firstName.inputValue(), longName);
+        assert.equal(await firstValue.inputValue(), longValue);
+
         await names.first().fill('Serial');
         await values.first().fill('AX-007');
         await save(() => documentation.focus());
@@ -566,6 +582,7 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await opacity(), '0');
         await values.first().hover();
         assert.equal(await opacity(), '1', 'Hovering the value field reveals the handle for the entire row');
+        assert.equal(await grip.evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(255, 255, 255)');
         const source = await grip.boundingBox();
         const target = await rows.nth(1).boundingBox();
         await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);

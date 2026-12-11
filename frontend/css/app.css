@@ -1481,52 +1481,82 @@ button.properties-heading {
 }
 
 .properties-body {
-    padding: 0 12px 4px 16px;
-}
-
-.properties-list {
-    margin: 0;
+    padding: 0 12px 4px 0;
 }
 
 .property-row {
+    position: relative;
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr);
-    align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: start;
     gap: 6px;
-    border-top: 1px solid var(--line);
 }
 
-.property-row input {
+/* The mirror sizes the editor to its soft-wrapped text. */
+.property-field {
+    display: grid;
+    min-width: 0;
+    font-size: .875rem;
+    line-height: 1.4;
+}
+
+.property-name {
+    font-weight: 600;
+    text-align: right;
+}
+
+.property-field::after,
+.property-field textarea {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
     width: 100%;
     min-width: 0;
     min-height: 36px;
-    padding: 4px 6px;
-    border-color: transparent;
+    padding: 8px 6px;
+    border: 1px solid transparent;
+    font: inherit;
+    text-align: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.property-field::after {
+    content: attr(data-property-text) " ";
+    visibility: hidden;
+}
+
+.property-field textarea {
+    align-self: stretch;
+    overflow: hidden;
+    resize: none;
     background: transparent;
-    font-size: .875rem;
 }
 
-.property-row input[data-property-field="name"] {
-    font-weight: 600;
-}
-
-.property-row input:hover,
-.property-row input:focus {
+.property-field textarea:hover,
+.property-field textarea:focus {
     border-color: var(--line);
 }
 
 .property-grip {
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: 0;
+    top: 50%;
+    transform: translateY(-50%);
     width: 28px;
     min-height: 36px;
     color: var(--muted);
     cursor: grab;
     touch-action: none;
     opacity: 0;
+    pointer-events: none;
 }
 
 .property-row:hover .property-grip,
 .property-grip:focus-visible {
     opacity: 1;
+    pointer-events: auto;
+    background: #fff;
 }
 
 .property-grip:active {

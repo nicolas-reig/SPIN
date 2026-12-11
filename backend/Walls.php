@@ -2,6 +2,14 @@
 
 declare(strict_types=1);
 
+/**
+ * @phpstan-type Point array{float, float}
+ * @phpstan-type PathNode array{p: Point, in: Point|null, out: Point|null}
+ * @phpstan-type Wall array{
+ *     id: string, name: string, height: float, thickness: float,
+ *     nodes: non-empty-list<PathNode>, doors: list<array{float, float}>, closed?: true
+ * }
+ */
 final class Walls
 {
     private const MAX_BYTES = 524288;
@@ -15,12 +23,14 @@ final class Walls
         return round($value, 6) + 0.0;
     }
 
+    /** @return Point */
     private static function point(mixed $point): array
     {
         if (!is_array($point) || !array_is_list($point) || count($point) !== 2) throw new ApiError('invalidWalls');
         return array_map(fn($v) => self::number($v, -100000, 100000), $point);
     }
 
+    /** @return list<Wall> */
     private static function validate(mixed $walls): array
     {
         if (!is_array($walls) || !array_is_list($walls) || count($walls) > 100) throw new ApiError('invalidWalls');
@@ -63,6 +73,7 @@ final class Walls
         return $result;
     }
 
+    /** @param non-empty-list<PathNode> $nodes */
     private static function pathData(array $nodes, bool $closed): string
     {
         $d = 'M ' . implode(' ', $nodes[0]['p']);
@@ -77,6 +88,7 @@ final class Walls
         return $d . ($closed ? ' Z' : '');
     }
 
+    /** @return array{nodes: list<PathNode>, closed: bool} */
     private static function fromPath(string $d): array
     {
         $tokens = preg_split('/[\s,]+/', trim($d));
@@ -111,6 +123,7 @@ final class Walls
         return ['nodes' => $nodes, 'closed' => $closed];
     }
 
+    /** @return array{walls: list<Wall>, wallsRevision: string|null, wallsInvalid?: true} */
     public static function read(string $path): array
     {
         clearstatcache(true, $path);
@@ -127,6 +140,7 @@ final class Walls
             $walls = [];
             foreach ($svg->childNodes as $pathNode) {
                 if (!$pathNode instanceof DOMElement) continue;
+                /** @var DOMElement $pathNode */
                 if ($pathNode->localName !== 'path' || $pathNode->namespaceURI !== self::NS) throw new ApiError('invalidWalls');
                 $height = $pathNode->getAttribute('data-height');
                 $thickness = $pathNode->getAttribute('data-thickness');

@@ -64,15 +64,21 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             <p class="link-error properties-error" role="alert" ${current?.error ? '' : 'hidden'}>${esc(current?.error || '')}</p>`;
     }
 
-    async function commit() {
-        const current = draft();
+    async function commit(addAfter = null) {
+        const adding = addAfter !== null;
+        const current = adding ? startDraft() : draft();
         if (!current || current.saving || drag) return;
-        const complete = [];
-        const partial = [];
-        for (const row of current.rows) {
+        const previousFocus = document.activeElement;
+        const complete = [], rows = [];
+        let newRowIndex;
+        for (const [index, row] of current.rows.entries()) {
             const name = row.name.trim(), value = row.value.trim();
-            if (name && value) complete.push({ name, value });
-            else if (row.added && (name || value)) partial.push(row);
+            if (name && value) {
+                const property = { name, value };
+                complete.push(property);
+                rows.push(property);
+            } else if (row.added && (name || value)) rows.push(row);
+            if (index === addAfter) newRowIndex = rows.length;
         }
         try {
             if (complete.some(row => fields.some(([key, , limit]) =>
@@ -82,15 +88,24 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                 card.inert = true;
                 baseline = await save(record, current.original, complete);
             }
-            if (partial.length) drafts[key] = { original: baseline, rows: [...baseline, ...partial] };
+            if (adding) {
+                newRowIndex ??= rows.length;
+                rows.splice(newRowIndex, 0, blank());
+                collapsed.delete(key);
+            }
+            if (rows.some(row => row.added)) drafts[key] = { original: baseline, rows };
             else delete drafts[key];
             persist();
         } catch (error) {
+            newRowIndex = undefined;
             current.error = errorText(error);
             persist();
         } finally {
             current.saving = false;
             paint();
+            if (newRowIndex !== undefined && (document.activeElement === document.body || document.activeElement === previousFocus)) {
+                card.querySelector(`[data-property-row="${newRowIndex}"] [data-property-field="name"]`)?.focus();
+            }
             afterCommit();
         }
     }
@@ -131,12 +146,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
 
     card.addEventListener('click', event => {
         if (event.target.closest('[data-add-property]')) {
-            const rows = startDraft().rows;
-            rows.push(blank());
-            collapsed.delete(key);
-            persist();
-            paint();
-            card.querySelector(`[data-property-row="${rows.length - 1}"] textarea`).focus({ preventScroll: true });
+            void commit((draft()?.rows || baseline).length);
         } else if (event.target.closest('[data-toggle-properties]')) {
             if (collapsed.delete(key)) paint();
             else {
@@ -173,7 +183,10 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
         } else if (event.key === 'Enter' && event.target.matches('textarea, .property-grip') && !event.isComposing) {
             event.preventDefault();
             event.stopPropagation();
-            await commit();
+            if (event.repeat) return;
+            const row = event.target.closest('[data-property-row]');
+            const addAfter = event.target.dataset.propertyField === 'value' ? Number(row.dataset.propertyRow) : null;
+            await commit(addAfter);
             if (document.activeElement === document.body) {
                 card.querySelector('[data-toggle-properties], [data-add-property]')?.focus({ preventScroll: true });
             }
@@ -181,8 +194,14 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
     });
 
     card.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        if (event.target.closest('[data-add-property]')) {
+            // Keep the focused field from committing and replacing the button before click.
+            event.preventDefault();
+            return;
+        }
         const grip = event.target.closest('.property-grip');
-        if (!grip || !event.isPrimary || event.button !== 0) return;
+        if (!grip) return;
         const row = grip.closest('[data-property-row]');
         card.setPointerCapture(event.pointerId);
         drag = { from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId };

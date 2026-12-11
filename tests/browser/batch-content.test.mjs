@@ -534,6 +534,7 @@ test('properties stay above the link composer and can be edited and reordered in
         await page.locator('#link-title').click();
         await page.locator('#link-url').waitFor();
         await add.click();
+        assert.equal(await names.first().evaluate(input => input === document.activeElement), true);
         assert.equal(await names.first().inputValue(), '');
         assert.equal(await values.first().inputValue(), '');
         assert.equal(await page.locator('dialog[open]').count(), 0);
@@ -586,16 +587,32 @@ test('properties stay above the link composer and can be edited and reordered in
         await names.first().focus();
         assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
         await values.first().fill('AX-009');
-        await add.click();
+        await save(() => add.click());
+        const updatedSerial = { name: 'Serial', value: 'AX-009' };
+        assert.deepEqual(await readProperties(), [updatedSerial], 'One click on + saves the edited value');
+        assert.equal(await names.nth(1).inputValue(), '');
+        assert.equal(await values.nth(1).inputValue(), '');
+        assert.equal(await names.nth(1).evaluate(input => input === document.activeElement), true);
         await names.nth(1).fill('Location:');
         assert.equal(await colon(names.nth(1)), 'none', 'A name containing a colon receives no suffix');
         await values.nth(1).fill('North');
         await save(() => values.nth(1).press('Enter'));
-        const serial = { name: 'Serial', value: 'AX-009' };
         const location = { name: 'Location:', value: 'North' };
-        assert.deepEqual(await readProperties(), [serial, location]);
+        assert.deepEqual(await readProperties(), [updatedSerial, location]);
+        assert.equal(await names.nth(2).inputValue(), '');
+        assert.equal(await names.nth(2).evaluate(input => input === document.activeElement), true);
+
+        await values.first().fill('AX-010');
+        await save(() => values.first().press('Enter'));
+        const serial = { name: 'Serial', value: 'AX-010' };
+        assert.deepEqual(await readProperties(), [serial, location], 'The blank row remains a draft');
+        assert.equal(await names.nth(1).inputValue(), '', 'Enter inserts the blank immediately below the edited row');
+        assert.equal(await names.nth(1).evaluate(input => input === document.activeElement), true);
+        assert.equal(await names.nth(2).inputValue(), 'Location:');
 
         const rows = card.locator('[data-property-row]');
+        await documentation.focus();
+        await rows.nth(2).waitFor({ state: 'detached' });
         const grip = rows.first().getByRole('button', { name: 'Reorder property Serial' });
         const opacity = () => grip.evaluate(node => getComputedStyle(node).opacity);
         await page.mouse.move(0, 0);

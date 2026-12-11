@@ -172,6 +172,46 @@ test('documentation groups by scheme and keeps search and inline edits usable', 
     }
 });
 
+test('documentation explains how to fix titles and addresses and keeps the draft after errors', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+        await page.getByRole('tab', { name: 'Documentation' }).click();
+        const form = page.locator('#link-form');
+        const title = form.locator('#link-title');
+        const url = form.locator('#link-url');
+        const submit = form.getByRole('button', { name: 'Save', exact: true });
+        await title.fill('Service/Manual');
+        await submit.click();
+        await form.getByText('Remove these characters from the name:', { exact: false }).waitFor();
+        assert.equal(await title.inputValue(), 'Service/Manual');
+        assert.equal(await title.getAttribute('aria-invalid'), 'true');
+
+        await title.fill('Service Manual');
+        await submit.click();
+        await form.getByText('Enter the link address, for example https://example.org.').waitFor();
+        assert.equal(await url.getAttribute('aria-invalid'), 'true');
+
+        await url.fill('https://user@example.invalid/manual');
+        await submit.click();
+        await form.getByText('Remove the username and password from the link address.').waitFor();
+
+        await page.route(origin + '/api.php', route => route.request().method() === 'POST'
+            ? route.fulfill({ status: 413, contentType: 'text/html', body: '<p>Request Entity Too Large</p>' })
+            : route.continue());
+        await url.fill('https://example.invalid/manual');
+        await submit.click();
+        await form.getByText('The request is too large. Remove attachments or save fewer changes at once.').waitFor();
+        assert.equal(await title.inputValue(), 'Service Manual');
+        assert.equal(await url.inputValue(), 'https://example.invalid/manual');
+    } finally {
+        await context.close();
+    }
+});
+
 for (const [name, viewport] of [
     ['desktop', { width: 1440, height: 1000 }],
     ['mobile', { width: 390, height: 844 }]
@@ -264,6 +304,12 @@ for (const [name, viewport] of [
             assert.equal(await note.textContent(), body, 'The draft follows its recipients');
             assert.equal(await page.locator('.attachments img').count(), 1);
             await page.getByRole('button', { name: 'Post to all' }).click();
+            if (!mobile) {
+                await page.locator('#note-signature').fill('Batch.Tester.');
+                await page.locator('[data-action=confirmNote]').click();
+                await page.locator('#note-form').getByText('Remove the period at the start or end of the name.').waitFor();
+                assert.equal(await note.textContent(), body);
+            }
             await page.locator('#note-signature').fill('Batch Tester');
             await page.locator('[data-action=confirmNote]').click();
             await page.locator('#notice').getByText('Saved to 2 exhibits').waitFor();

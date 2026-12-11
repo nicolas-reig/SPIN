@@ -8,10 +8,36 @@ require dirname(__DIR__) . '/backend/Files.php';
 require dirname(__DIR__) . '/backend/RequestCache.php';
 require dirname(__DIR__) . '/backend/HumanFiles.php';
 require dirname(__DIR__) . '/backend/JoinFiles.php';
+
+function requestPayload(mixed $body): array
+{
+    if (!is_string($body)) throw new ApiError('invalidRequestBody');
+    try {
+        $payload = Store::decodeJson($body);
+    } catch (JsonException) {
+        throw new ApiError('invalidRequestBody');
+    }
+    if (!is_array($payload)) throw new ApiError('invalidRequestBody');
+    return $payload;
+}
+
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 try {
-    $config = require dirname(__DIR__) . '/config.php';
+    $configFile = dirname(__DIR__) . '/config.php';
+    if (!is_readable($configFile)) throw new ApiError('configMissing', 503);
+    try {
+        $config = require $configFile;
+    } catch (ParseError $error) {
+        error_log('Invalid SPIN configuration: ' . $error->getMessage());
+        throw new ApiError('configInvalid', 503);
+    }
+    if (!is_array($config)) throw new ApiError('configInvalid', 503);
+    foreach (['assets_dir', 'exhibits_dir'] as $setting) {
+        if (!is_string($config[$setting] ?? null) || trim($config[$setting]) === '') {
+            throw new ApiError('configInvalid', 503);
+        }
+    }
     $store = new Store($config['assets_dir'], $config['exhibits_dir']);
     RequestCache::prune();
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
@@ -42,56 +68,61 @@ try {
             }
         }
         if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 68 * 1024 * 1024) {
-            throw new ApiError('fileTooLarge');
+            throw new ApiError('requestTooLarge');
         }
         if (str_starts_with($_SERVER['CONTENT_TYPE'] ?? '', 'multipart/form-data') &&
             !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
             throw new ApiError('uploadLimit', 503);
         }
         if (isset($_POST['payload'])) {
-            $payload = Store::decodeJson($_POST['payload']);
-            if (!is_array($payload) || !in_array($payload['action'] ?? '', ['note', 'correctNote'], true)) {
-                throw new ApiError('invalidInput');
+            $payload = requestPayload($_POST['payload']);
+            if (!in_array($payload['action'] ?? '', ['note', 'correctNote'], true)) {
+                throw new ApiError('invalidAction');
             }
             $attachments = $payload['attachments'] ?? [];
-            if (!is_array($attachments) || count($attachments) > 8) throw new ApiError('invalidImage');
+            if (!is_array($attachments)) throw new ApiError('invalidUpload');
+            if (count($attachments) > 8) throw new ApiError('tooManyImages');
             $uploads = [];
             $seen = [];
             foreach ($attachments as $attachment) {
                 $field = $attachment['field'] ?? '';
                 if (!is_string($field) || !preg_match('/^photo_\d+$/', $field) || isset($seen[$field])) {
-                    throw new ApiError('invalidImage');
+                    throw new ApiError('invalidUpload');
                 }
                 $seen[$field] = true;
                 $file = $_FILES[$field] ?? null;
-                if (($file['error'] ?? null) === UPLOAD_ERR_INI_SIZE) throw new ApiError('uploadLimit', 503);
-                if (($file['error'] ?? null) === UPLOAD_ERR_FORM_SIZE) throw new ApiError('fileTooLarge');
-                if (!$file || $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
+                $uploadError = $file['error'] ?? UPLOAD_ERR_NO_FILE;
+                if ($uploadError === UPLOAD_ERR_INI_SIZE || $uploadError === UPLOAD_ERR_FORM_SIZE) {
+                    throw new ApiError('uploadLimit', $uploadError === UPLOAD_ERR_INI_SIZE ? 503 : 422);
+                }
+                if ($uploadError === UPLOAD_ERR_PARTIAL) throw new ApiError('partialUpload');
+                if ($uploadError === UPLOAD_ERR_NO_FILE) throw new ApiError('missingUpload');
+                if ($uploadError === UPLOAD_ERR_NO_TMP_DIR || $uploadError === UPLOAD_ERR_CANT_WRITE) {
+                    throw new ApiError('storageWrite', 503);
+                }
+                if ($uploadError !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
                     throw new ApiError('invalidUpload');
                 }
                 $bytes = file_get_contents($file['tmp_name']);
+                if ($bytes === false) throw new ApiError('storageRead', 503);
+                if (strlen($bytes) > 8 * 1024 * 1024) throw new ApiError('photoTooLarge');
                 $info = @getimagesize($file['tmp_name']);
                 $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
-                if ($bytes === false || strlen($bytes) > 8 * 1024 * 1024 || !$info ||
-                    $info[0] > 10000 || $info[1] > 10000 ||
-                    !in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
+                if (!$info || !in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
                     throw new ApiError('invalidImage');
                 }
+                if ($info[0] > 10000 || $info[1] > 10000) throw new ApiError('imageDimensions');
                 $uploads[] = ['requestId' => Store::requestId($attachment['requestId'] ?? null),
                     'bytes' => $bytes, 'mime' => $mime];
             }
             $result = $store->mutate($payload, $uploads);
         } elseif (isset($_FILES['file'])) {
-            throw new ApiError(($_POST['kind'] ?? '') === 'model' ? 'assetsReadOnly' : 'invalidInput');
+            throw new ApiError(($_POST['kind'] ?? '') === 'model' ? 'assetsReadOnly' : 'invalidUpload');
         } else {
             if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 2 * 1024 * 1024) {
-                throw new ApiError('fileTooLarge');
+                throw new ApiError('requestTooLarge');
             }
-            $p = Store::decodeJson(file_get_contents('php://input'));
-            if (!is_array($p)) {
-                throw new ApiError('invalidInput');
-            }
-            $result = $store->mutate($p);
+            $result = $store->mutate(requestPayload(file_get_contents('php://input')));
         }
     } else {
         throw new ApiError('invalidRequest', 405);
@@ -101,11 +132,7 @@ try {
 } catch (ApiError $e) {
     http_response_code($e->status);
     header('Content-Type: application/json');
-    echo json_encode(['error' => $e->key,'details' => $e->details]);
-} catch (JsonException $e) {
-    http_response_code(422);
-    header('Content-Type: application/json');
-    echo '{"error":"invalidInput"}';
+    echo json_encode(['error' => $e->key, 'details' => $e->details], JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {
     error_log('Hub request failed: ' . get_class($e) . ': ' . $e->getMessage() . ' at ' . $e->getFile() . ':' . $e->getLine());
     http_response_code(503);

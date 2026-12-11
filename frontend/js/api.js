@@ -1,6 +1,23 @@
 import {
     validateSnapshot
 } from './domain.js';
+
+function responseErrorKey(status) {
+    if (status === 401 || status === 403) return 'invalidRequest';
+    if (status === 404) return 'apiUnavailable';
+    if (status === 413) return 'requestTooLarge';
+    if (status >= 500) return 'serverUnavailable';
+    return 'invalidResponse';
+}
+
+function checkedSnapshot(snapshot) {
+    try {
+        return validateSnapshot(snapshot);
+    } catch {
+        throw Object.assign(Error('invalidResponse'), { key: 'invalidResponse' });
+    }
+}
+
 export class Api {
     async request(url = 'api.php', options = {}) {
         let response;
@@ -20,19 +37,17 @@ export class Api {
             result = await response.json();
         } catch (error) {
             if (error.name === 'AbortError') throw error;
-            throw Object.assign(Error('storage'), {
-                key: 'storage'
-            });
+            if (response.ok) throw Object.assign(Error('invalidResponse'), { key: 'invalidResponse' });
         }
-        if (!response.ok) throw Object.assign(Error(result.error), {
-            key: result.error,
-            details: result.details,
-            status: response.status
-        });
+        if (!response.ok) {
+            const key = typeof result?.error === 'string' && /^[a-z][a-zA-Z]+$/.test(result.error)
+                ? result.error : responseErrorKey(response.status);
+            throw Object.assign(Error(key), { key, details: result?.details, status: response.status });
+        }
         return result;
     }
     async load() {
-        return validateSnapshot(await this.request());
+        return checkedSnapshot(await this.request());
     }
     async receipt(requestId) {
         return (await this.request('api.php?action=receipt&requestId=' + encodeURIComponent(requestId))).applied === true;
@@ -54,7 +69,7 @@ export class Api {
             },
             body: JSON.stringify(payload)
         });
-        validateSnapshot(r.snapshot);
+        checkedSnapshot(r?.snapshot);
         return r;
     }
     async postNote(payload, images) {
@@ -70,7 +85,7 @@ export class Api {
         const result = await this.request('api.php', {
             method: 'POST', headers: { 'X-Hub-Request': '1' }, body: form
         });
-        validateSnapshot(result.snapshot);
+        checkedSnapshot(result?.snapshot);
         return result;
     }
 }

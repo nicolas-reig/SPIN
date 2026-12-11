@@ -30,6 +30,9 @@ try {
     $duplicate = $post;
     $duplicate['targets'][1] = $duplicate['targets'][0];
     testError(fn() => $store->mutate($duplicate, $uploads), 'invalidInput');
+    testError(fn() => $store->mutate(array_replace($post, ['signature' => 'A/B'])), 'invalidSignature');
+    testError(fn() => $store->mutate(array_replace($post, ['body' => str_repeat('ä', 25001)])), 'invalidPostBody');
+    testError(fn() => $store->mutate($post, array_fill(0, 9, $uploads[0])), 'tooManyImages');
 
     $posted = $store->mutate($post, $uploads)['snapshot'];
     foreach (['North', 'South'] as $id) {
@@ -50,6 +53,7 @@ try {
 
     $link = ['action' => 'putLink', 'requestId' => 'batch-link-test', 'targets' => $targets($posted),
         'title' => 'Shared manual', 'url' => 'example.org/manual', 'description' => 'Maintenance guide'];
+    testError(fn() => $store->mutate(array_replace($link, ['title' => str_repeat('ä', 79)])), 'invalidLinkTitle');
     $existing = $exhibits . '/South/Links/Shared manual.url';
     testWrite($existing, "[InternetShortcut]\r\nURL=https://example.org/existing\r\n");
     testError(fn() => $store->mutate($link), 'conflict', 409);

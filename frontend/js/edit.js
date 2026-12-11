@@ -2,6 +2,7 @@ import { identity, structural, EditSession } from './domain.js';
 import { escape as esc } from './markdown.js';
 import { t } from './locale.js';
 import { icon } from './icons.js';
+import { filenameError, utf8Length } from './validation.js';
 
 export function editHelp(key) {
     const text = esc(t(key));
@@ -42,16 +43,18 @@ export function viewPresets(record) {
 
 export function exhibitName(value) {
     const name = value.trim();
-    if (!name || /^archive$/i.test(name) || new TextEncoder().encode(name).length > 160 || /[<>:"/\\|?*\x00-\x1f]/.test(name) ||
-        /^[.]/.test(name) || /[. ]$/.test(name) || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name)) {
-        throw Error('invalidExhibitName');
-    }
+    if (!name) throw Error('exhibitNameRequired');
+    if (/^archive$/i.test(name)) throw Error('exhibitNameReserved');
+    if (utf8Length(name) > 160) throw Error('exhibitNameTooLong');
+    const error = filenameError(name);
+    if (error) throw Error(error);
     return name;
 }
 
 export function newExhibit(name, floorId) {
+    name = exhibitName(name);
     return {
-        id: exhibitName(name), name: exhibitName(name), floorId: floorId || null, status: 'ok',
+        id: name, name, floorId: floorId || null, status: 'ok',
         transform: identity(), models: [], views: {}, revision: null,
         notes: [], links: [], placed: false, createdAt: new Date().toISOString()
     };

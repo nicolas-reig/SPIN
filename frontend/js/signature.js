@@ -1,5 +1,14 @@
+import { filenameError, utf8Length } from './validation.js';
+
 const preferenceKey = 'hub-signature';
 const lifetime = 10 * 24 * 60 * 60 * 1000;
+
+export function signatureError(value) {
+    const name = value.trim();
+    if (!name) return 'signatureRequired';
+    if (utf8Length(name) > 120) return 'signatureTooLong';
+    return filenameError(name);
+}
 
 export function rememberedSignature() {
     try {

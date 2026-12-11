@@ -37,7 +37,7 @@ try {
         testDecode('{');
         throw new RuntimeException('Malformed JSON must be rejected');
     } catch (JsonException) {
-        // The API retains its existing invalidInput handling for malformed JSON.
+        // The API translates malformed request JSON into a request-body error.
     }
 
     $transform = fn(string $position = '[1,2,3]', string $rotation = '[0,0,0]', string $scale = '[1,1,1]') =>
@@ -110,7 +110,13 @@ try {
             'Signed, zero and small scale components must survive signed save and reload');
     }
     testWrite($metaPath, 'null');
-    testError(fn() => $store->snapshot(), 'invalidMetadata', 503);
+    try {
+        $store->snapshot();
+        throw new RuntimeException('Invalid metadata must be rejected');
+    } catch (ApiError $error) {
+        testCheck($error->key === 'invalidMetadata' && $error->status === 503, 'Invalid metadata is a server error');
+        testCheck($error->details === ['file' => '.exhibit.json', 'exhibitId' => $id], 'Identify the offending metadata logically without an absolute path');
+    }
     echo "Transform, JSON shape and floor contracts passed\n";
 } finally {
     testRemoveTree($root);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { before, after, test } from 'node:test';
 import { chromium } from 'playwright';
@@ -542,5 +542,32 @@ test('the per-exhibit properties card stays first and supports adding, editing a
         await card.getByRole('button', { name: 'Add property' }).waitFor();
     } finally {
         await context.close();
+    }
+});
+
+test('deleting a recently created exhibit with only properties requires confirmation', async () => {
+    const exhibit = 'Properties only exhibit';
+    const folder = path.join(installation.root, 'Exponate', exhibit);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    await mkdir(folder);
+    try {
+        await writeFile(path.join(folder, '.exhibit.json'), JSON.stringify({ createdAt: new Date().toISOString() }));
+        await writeFile(path.join(folder, 'properties.json'), JSON.stringify([{ name: 'Serial', value: 'AX-007' }]));
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit }));
+        await page.locator('#sidebar .app-menu summary').press('Enter');
+        await page.locator('.app-menu-popover.floating-popover [data-action="enterEdit"]').press('Enter');
+
+        const trash = page.locator('#sidebar [data-trash-exhibit=' + JSON.stringify(exhibit) + ']');
+        await trash.click();
+        const dialog = page.locator('dialog[open]');
+        await dialog.getByText('Saving will permanently delete this exhibit and its entire folder, including all posts, photos, links and properties.').waitFor();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await trash.waitFor();
+        assert.equal(await dialog.count(), 0);
+    } finally {
+        await context.close();
+        await rm(folder, { recursive: true });
     }
 });

@@ -502,7 +502,7 @@ function removeExhibit(id, origin = 'other') {
         announce(t('exhibitRemoved'), 'undo');
     };
     const createdAt = Date.parse(record.createdAt);
-    const needsWarning = record.notes.length || record.links.length || record.linkedExhibits?.length ||
+    const needsWarning = record.notes.length || record.links.length || record.linkedExhibits?.length || record.properties?.length ||
         !Number.isFinite(createdAt) || Date.now() - createdAt > 10 * 60 * 1000;
     if (!needsWarning) { remove(); return; }
     showDialog('deleteExhibit', `<p>${adaptiveExhibitName(record.name)}</p><p class="deletion-warning">${esc(t('deleteExhibitWarning'))}</p><p class="small muted deletion-hint">${esc(t('deleteOnSave'))}</p>${footer('deleteExhibit')}`, remove);

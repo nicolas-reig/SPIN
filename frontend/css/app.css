@@ -1554,7 +1554,7 @@ button.properties-heading {
     opacity: .55;
 }
 
-.property-field textarea:hover,
+.property-field textarea:enabled:hover,
 .property-field textarea:focus {
     border-color: var(--line);
 }
@@ -1592,6 +1592,24 @@ button.properties-heading {
 }
 
 .property-grip:active {
+    cursor: grabbing;
+}
+
+.property-row-dragging {
+    z-index: 2;
+    border-radius: 5px;
+    background: #fff;
+    box-shadow: var(--shadow);
+    opacity: .8;
+    pointer-events: none;
+    user-select: none;
+}
+
+.property-row-dragging .property-grip {
+    opacity: 1;
+}
+
+.properties-card:has(.property-row-dragging) {
     cursor: grabbing;
 }
 

@@ -24,6 +24,7 @@ try {
         ['name' => 'Serial', 'value' => '0'],
         ['name' => str_repeat('Ä', 32), 'value' => str_repeat('😀', 64)]
     ];
+    testError(fn() => $put($record, [['name' => '  ', 'value' => 'AX-007']]), 'invalidProperty');
     testError(fn() => $put($record, [['name' => 'Serial', 'value' => '  ']]), 'invalidProperty');
     testError(fn() => $put($record, [['name' => str_repeat('Ä', 33), 'value' => '0']]), 'invalidProperty');
     testError(fn() => $put($record, [['name' => 'Serial', 'value' => str_repeat('😀', 65)]]), 'invalidProperty');

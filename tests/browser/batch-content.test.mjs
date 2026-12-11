@@ -539,6 +539,9 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await values.first().inputValue(), '');
         assert.equal(await page.locator('dialog[open]').count(), 0);
         const firstName = names.first(), firstValue = values.first();
+        assert.equal(await firstValue.isDisabled(), true);
+        await firstName.fill('   ');
+        assert.equal(await firstValue.isDisabled(), true);
         const nameBox = await firstName.boundingBox();
         const valueBox = await firstValue.boundingBox();
         const cardBox = await card.boundingBox();
@@ -555,6 +558,7 @@ test('properties stay above the link composer and can be edited and reordered in
 
         const longName = 'W'.repeat(32), longValue = 'M'.repeat(64);
         await firstName.fill(longName);
+        assert.equal(await firstValue.isEnabled(), true);
         await firstValue.fill(longValue);
         assert.ok((await firstName.boundingBox()).height > nameBox.height, 'Long names wrap');
         assert.ok((await firstValue.boundingBox()).height > valueBox.height, 'Long values wrap');
@@ -583,6 +587,11 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await values.first().isHidden(), true);
         await toggle.press('Enter');
 
+        await names.first().clear();
+        assert.equal(await values.first().isDisabled(), true);
+        assert.equal(await values.first().inputValue(), '');
+        await names.first().fill('Serial');
+        assert.equal(await values.first().inputValue(), 'AX-007', 'Renaming can retain the draft value');
         await values.first().clear();
         await names.first().focus();
         assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
@@ -622,11 +631,19 @@ test('properties stay above the link composer and can be edited and reordered in
         const gripFade = await grip.locator('.property-grip-background').evaluate(cover => getComputedStyle(cover).backgroundImage);
         assert.match(gripFade, /^linear-gradient\(to right, rgb\(255, 255, 255\) 28px, rgba\(255, 255, 255, 0\)\)$/);
         const source = await grip.boundingBox();
+        const originRow = await rows.first().boundingBox();
         const target = await rows.nth(1).boundingBox();
-        await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+        const startY = source.y + source.height / 2;
+        const endY = target.y + target.height - 2;
+        await page.mouse.move(source.x + source.width / 2, startY);
         await page.mouse.down();
-        await page.mouse.move(target.x + 12, target.y + target.height - 2, { steps: 5 });
+        await page.mouse.move(target.x + 80, endY, { steps: 5 });
+        const dragged = await rows.first().boundingBox();
+        assert.ok(Math.abs(dragged.x - originRow.x) < 1, 'The row does not follow horizontal motion');
+        assert.ok(Math.abs(dragged.y - originRow.y - (endY - startY)) < 1, 'The row follows the cursor vertically');
+        assert.equal(await rows.first().evaluate(row => getComputedStyle(row).opacity), '0.8');
         await page.mouse.up();
+        assert.equal(await card.locator('.property-row-dragging').count(), 0);
         assert.equal(await names.first().inputValue(), 'Location:');
         await save(() => documentation.focus());
         assert.deepEqual(await readProperties(), [location, serial]);

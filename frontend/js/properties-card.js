@@ -6,6 +6,12 @@ const fields = [['name', 'propertyName', 32], ['value', 'propertyValue', 64]];
 const blank = () => ({ name: '', value: '', added: true });
 const hasDisplayColon = (field, text) => field === 'name' && Boolean(text.trim()) && !text.includes(':');
 
+function updateFieldMirror(input) {
+    const container = input.parentElement;
+    container.querySelector('.property-field-mirror').textContent = input.value;
+    container.toggleAttribute('data-property-colon', hasDisplayColon(input.dataset.propertyField, input.value));
+}
+
 function revealPropertyGrip(row, pointerX) {
     const grip = row.querySelector('.property-grip');
     const gripBox = grip.getBoundingClientRect();
@@ -49,13 +55,13 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                         <button type="button" class="icon-button property-grip" aria-label="${esc(t('reorderProperty').replace('{name}', name.trim() || String(index + 1)))}"
                             aria-describedby="property-reorder-hint"><span class="property-grip-background" aria-hidden="true"></span>${icon('grip-horizontal')}</button>
                         ${fields.map(([field, label, limit]) => {
-                            const valueText = field === 'name' ? name : value;
-                            const text = esc(valueText);
-                            return `<div class="property-field property-${field}" ${hasDisplayColon(field, valueText) ? 'data-property-colon' : ''}>
+                            const disabled = field === 'value' && !name.trim();
+                            const text = disabled ? '' : esc(field === 'name' ? name : value);
+                            return `<div class="property-field property-${field}" ${hasDisplayColon(field, name) ? 'data-property-colon' : ''}>
                                 <span class="property-field-mirror" aria-hidden="true">${text}</span>
                                 <textarea data-property-field="${field}" rows="1" wrap="soft"
                                     aria-label="${esc(t(label))}" placeholder="${esc(t(label))}" maxlength="${limit * 2}"
-                                    autocomplete="off">${text}</textarea>
+                                    autocomplete="off" ${disabled ? 'disabled' : ''}>${text}</textarea>
                             </div>`;
                         }).join('')}
                     </div>`).join('')}</div>
@@ -77,7 +83,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                 const property = { name, value };
                 complete.push(property);
                 rows.push({ ...property });
-            } else if (row.added && (name || value)) rows.push(row);
+            } else if (row.added && name) rows.push(row);
             if (index === addAfter) newRowIndex = rows.length;
         }
         try {
@@ -130,13 +136,18 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             input.value = text;
             input.setSelectionRange(selectionStart, selectionEnd);
         }
-        const container = input.parentElement;
-        container.querySelector('.property-field-mirror').textContent = text;
-        container.toggleAttribute('data-property-colon', hasDisplayColon(field, text));
         const row = input.closest('[data-property-row]');
-        if (row.matches(':hover') && pointerX !== undefined) revealPropertyGrip(row, pointerX);
         const current = startDraft();
-        current.rows[row.dataset.propertyRow][field] = text;
+        const property = current.rows[row.dataset.propertyRow];
+        property[field] = text;
+        updateFieldMirror(input);
+        if (field === 'name') {
+            const valueInput = row.querySelector('[data-property-field="value"]');
+            valueInput.disabled = !text.trim();
+            valueInput.value = valueInput.disabled ? '' : property.value;
+            updateFieldMirror(valueInput);
+        }
+        if (row.matches(':hover') && pointerX !== undefined) revealPropertyGrip(row, pointerX);
         delete current.error;
         const alert = card.querySelector('.properties-error');
         alert.hidden = true;
@@ -204,7 +215,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
         if (!grip) return;
         const row = grip.closest('[data-property-row]');
         card.setPointerCapture(event.pointerId);
-        drag = { from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId };
+        drag = { row, from: +row.dataset.propertyRow, to: +row.dataset.propertyRow, y: event.clientY, id: event.pointerId, moved: false };
     });
     card.addEventListener('pointermove', event => {
         if (!drag) {
@@ -213,21 +224,29 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             if (row) revealPropertyGrip(row, pointerX);
             return;
         }
-        if (drag.id !== event.pointerId || Math.abs(drag.y - event.clientY) < 5) return;
+        if (drag.id !== event.pointerId) return;
+        const offset = event.clientY - drag.y;
+        if (!drag.moved && Math.abs(offset) < 5) return;
+        drag.moved = true;
+        drag.row.classList.add('property-row-dragging');
+        drag.row.style.transform = `translateY(${offset}px)`;
         const rows = [...card.querySelectorAll('[data-property-row]')];
         drag.to = rows.findIndex(row => {
+            if (row === drag.row) return false;
             const bounds = row.getBoundingClientRect();
             return event.clientY < bounds.top + bounds.height / 2;
         });
         if (drag.to < 0) drag.to = rows.length;
         if (drag.to > drag.from) drag.to--;
-        rows.forEach((row, index) => row.classList.toggle('property-drop-target', index === drag.to));
+        rows.forEach((row, index) => row.classList.toggle('property-drop-target', index === drag.to && row !== drag.row));
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         card.addEventListener(type, event => {
             if (drag?.id !== event.pointerId) return;
-            const { from, to } = drag;
+            const { row, from, to } = drag;
             drag = null;
+            row.classList.remove('property-row-dragging');
+            row.style.removeProperty('transform');
             card.querySelector('.property-drop-target')?.classList.remove('property-drop-target');
             if (type === 'pointerup') landed(from, to);
         });

@@ -65,7 +65,7 @@ function apply() {
     const scheme = colorScheme();
     const root = document.documentElement;
     root.dataset.colorMode = mode;
-    root.toggleAttribute('data-accessibility-palette', usesAccessibilityPalette());
+    root.dataset.accessibilityPalette = String(usesAccessibilityPalette());
     const variables = {
         'normal-accent': scheme.accent,
         'edit-accent': scheme.editAccent,

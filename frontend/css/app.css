@@ -2313,16 +2313,16 @@ body.editing {
     background: var(--status-retired, #65717d);
 }
 
-html[data-accessibility-palette] .status-symbol {
+html[data-accessibility-palette="true"] .status-symbol {
     border: 1px solid color-mix(in srgb, var(--ink) 50%, transparent);
 }
 
-html[data-accessibility-palette] .unplaced-flag {
+html[data-accessibility-palette="true"] .unplaced-flag {
     color: var(--ink);
     background: #e1e3e6;
 }
 
-html[data-accessibility-palette] {
+html[data-accessibility-palette="true"] {
     --error-bg: #eeeff1;
 }
 

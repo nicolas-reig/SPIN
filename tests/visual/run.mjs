@@ -106,7 +106,7 @@ async function fresh(params='', {palette='default',mobile=false,accessibility=fa
     await page.waitForLoadState('domcontentloaded');
   }
   await until(page,()=>document.fonts.status==='loaded','fonts loaded');
-  if(accessibility) await until(page,()=>document.querySelectorAll('.palette-option').length===5,'palette cards');
+  if(accessibility) await until(page,()=>document.querySelectorAll('.palette-option').length===6,'palette cards');
   else {
     await until(page,()=>document.querySelector('[data-select]'),'exhibits loaded');
     if(mobile) await page.locator('[data-action="view:map"]').click();

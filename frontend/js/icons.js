@@ -4,8 +4,12 @@ const attribute = value => String(value).replace(/[&"<>]/g, character => ({
     '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;'
 })[character]);
 
-// Lucide move/rotate and the supplied custom scale/transform SVGs.
+// Lucide archive/move/rotate and the supplied custom scale/transform SVGs.
 const customIcons = {
+    "archive": [
+        ["rect", {"width": "20", "height": "5", "x": "2", "y": "3", "rx": "1"}],
+        ["path", {"d": "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"}]
+    ],
     "wall-tool": [
         ["rect", {"x": "3", "y": "5", "width": "18", "height": "14", "rx": "2"}],
         ["path", {"d": "M3 12h18M12 5v7m-4 0v7m8-7v7"}]

@@ -142,7 +142,7 @@ body.settings-page {
     cursor: pointer;
 }
 
-.palette-option:first-of-type {
+.palette-standard {
     grid-column: 1 / -1;
 }
 
@@ -203,7 +203,7 @@ body.settings-page {
     font-size: .8125rem;
 }
 
-.palette-option:not(:first-of-type) .palette-description {
+.palette-option:not(.palette-standard) .palette-description {
     min-height: 3em;
 }
 
@@ -214,7 +214,7 @@ body.settings-page {
     margin-top: 20px;
 }
 
-.palette-option:first-of-type .palette-swatches {
+.palette-standard .palette-swatches {
     grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
@@ -255,7 +255,7 @@ body.settings-page {
     .palette-options {
         grid-template-columns: minmax(0, 1fr);
     }
-    .palette-option:first-of-type .palette-swatches {
+    .palette-standard .palette-swatches {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }

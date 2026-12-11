@@ -289,6 +289,7 @@ export class EditSession {
         }
         const originals = new Map(this.base.exhibits.map(record => [record.id, record]));
         this.change(state => {
+            if (state.archivedExhibits) state.archivedExhibits = state.archivedExhibits.filter(id => !affected.has(id));
             const restored = new Set();
             state.exhibits = state.exhibits.flatMap(record => {
                 if (!affected.has(record.id)) return [record];
@@ -329,9 +330,13 @@ export class EditSession {
                 changes.push(change);
             }
         }
+        const archived = new Set(this.value.archivedExhibits);
         for (const old of this.base.exhibits) {
             if (!joined.has(old.id) && !currentIds.has(old.id)) {
-                changes.push({ kind: 'exhibits', op: 'delete', id: old.id, baseRevision: old.revision, contentTag: old.contentTag });
+                changes.push({
+                    kind: 'exhibits', op: archived.has(old.id) ? 'archive' : 'delete',
+                    id: old.id, baseRevision: old.revision, contentTag: old.contentTag
+                });
             }
         }
         return changes;

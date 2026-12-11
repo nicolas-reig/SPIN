@@ -11,7 +11,7 @@ import { coordinateNumber, coordinateVector, focusPlacement } from './domain.js'
 import { smoothNormals } from './model-normals.js';
 
 import { cameraMode, cameraOffset, navigationGesture, orbitState, orbitOffset } from './camera.js';
-import { colorMode, colorScheme, onColorModeChange } from './colors.js';
+import { colorScheme, onColorModeChange } from './colors.js';
 import { TopView } from './top-view.js';
 import { dispose, disposeMaterials, replaceMaterials } from './model-resources.js';
 import { boundsScale, boundsCorners, aimCamera, limitCameraHeight, frameBounds, controlLimits, clippingPlanes, clearViewport } from './camera-framing.js';
@@ -373,10 +373,10 @@ export class MapView {
         this.requestRender();
     }
     updateColors() {
-        const { materials } = colorScheme();
+        const { materials, accessibility } = colorScheme();
         for (const [name, color] of Object.entries(materials)) this.materials[name].color.set(color);
-        const axes = colorMode() === 'default' ? ['#ff0000', '#00ff00', '#0000ff', '#ffff00'] :
-            [materials.problem, materials.ok, materials.selection, materials.editSelection];
+        const axes = accessibility ? [materials.problem, materials.ok, materials.selection, materials.editSelection] :
+            ['#ff0000', '#00ff00', '#0000ff', '#ffff00'];
         this.transform?.setColors(...axes);
         this.requestRender();
     }

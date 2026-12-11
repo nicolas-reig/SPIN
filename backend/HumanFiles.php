@@ -157,6 +157,39 @@ final class HumanFiles
         return basename($relative);
     }
 
+    private static function propertyText(mixed $value, int $maxLength): string
+    {
+        if (!is_string($value)) throw new ApiError('invalidProperty');
+        $value = preg_replace('/^\s+|\s+$/u', '', $value);
+        if ($value === null || $value === '' || mb_strlen($value, 'UTF-8') > $maxLength || preg_match('/\p{Cc}/u', $value)) {
+            throw new ApiError('invalidProperty');
+        }
+        return $value;
+    }
+
+    /** @return list<array{name: string, value: string}> */
+    private static function properties(mixed $entries): array
+    {
+        if (!is_array($entries) || !array_is_list($entries)) throw new ApiError('invalidProperty');
+        $properties = [];
+        foreach ($entries as $entry) {
+            if (!is_array($entry)) throw new ApiError('invalidProperty');
+            $name = self::propertyText($entry['name'] ?? null, 32);
+            $value = self::propertyText($entry['value'] ?? null, 64);
+            $key = mb_strtolower($name, 'UTF-8');
+            if (isset($properties[$key])) throw new ApiError('duplicateProperty');
+            $properties[$key] = ['name' => $name, 'value' => $value];
+        }
+        return array_values($properties);
+    }
+
+    public function putProperties(string $exhibit, mixed $entries): void
+    {
+        $properties = self::properties($entries);
+        $body = json_encode($properties, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $this->write($exhibit . '/properties.json', $body . "\n");
+    }
+
     public function read(string $exhibit): array
     {
         self::filename($exhibit);
@@ -230,8 +263,26 @@ final class HumanFiles
             ];
         }
         usort($links, fn($a, $b) => strcasecmp($a['title'], $b['title']));
+        $properties = [];
+        $propertyFile = $this->path($exhibit) . '/properties.json';
+        if (!is_link($propertyFile) && is_file($propertyFile)) {
+            $body = file_get_contents($propertyFile);
+            if ($body === false) throw new ApiError('storage', 503);
+            $fingerprints[] = 'properties.json:' . hash('sha256', $body);
+            try {
+                $entries = json_decode($body, false, 128, JSON_THROW_ON_ERROR);
+                if (is_array($entries)) {
+                    $properties = self::properties(array_map(
+                        fn($entry) => $entry instanceof stdClass ? get_object_vars($entry) : $entry,
+                        $entries
+                    ));
+                }
+            } catch (ApiError | JsonException) {
+                // Invalid optional documentation does not hide the rest of the exhibit.
+            }
+        }
         sort($fingerprints);
-        return ['notes' => $notes, 'links' => $links, 'contentTag' => hash('sha256', implode("\n", $fingerprints))];
+        return ['notes' => $notes, 'links' => $links, 'properties' => $properties, 'contentTag' => hash('sha256', implode("\n", $fingerprints))];
     }
 
     private function findNote(string $exhibit, string $id): ?string

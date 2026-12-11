@@ -88,6 +88,7 @@ let recoverableEdit = null;
 let drafts = Object.create(null), draftStore = null, cancelledDraft = null;
 let linkDrafts = Object.create(null), exhibitLinkDrafts = Object.create(null), dialogDrafts = Object.create(null);
 const linkSearches = Object.create(null), collapsedLinkGroups = Object.create(null), draftErrors = new Set();
+const collapsedProperties = new Set();
 const relationshipGroup = Symbol('linkedExhibits');
 function loadDrafts() {
     try {
@@ -1278,6 +1279,26 @@ function linkComposer(draft, batch, relationship, hidden = false) {
     </form>`;
 }
 
+function propertiesCard(record) {
+    const properties = record.properties || [];
+    const open = properties.length > 0 && !collapsedProperties.has(record.stableId || record.id);
+    const label = `<span class="link-group-label">${esc(t('properties'))}</span>`;
+    const add = `<button type="button" class="icon-button" data-add-property aria-label="${esc(t('addProperty'))}" title="${esc(t('addProperty'))}">${icon('plus')}</button>`;
+    return `<section class="link-card properties-card${open ? '' : ' properties-pill'}" aria-label="${esc(t('properties'))}">
+        ${properties.length ? `<button type="button" class="properties-heading" data-toggle-properties aria-expanded="${open}" aria-controls="exhibit-properties">
+            ${label}${icon('chevron-right', 'disclosure-icon')}</button>
+            <div class="properties-body" id="exhibit-properties" ${open ? '' : 'hidden'}>
+                <dl class="properties-list">${properties.map(({ name, value }, index) => `<div class="property-row">
+                    <dt>${esc(name)}</dt><dd>
+                    <span>${esc(value)}</span><div class="item-actions">
+                        <button type="button" class="icon-button" data-edit-property="${index}" aria-label="${esc(t('editProperty') + ': ' + name)}">${icon('pencil-line')}</button>
+                        <button type="button" class="icon-button danger" data-remove-property="${index}" aria-label="${esc(t('removeProperty') + ': ' + name)}">${icon('trash')}</button>
+                    </div></dd></div>`).join('')}</dl>
+                <div class="properties-add">${add}</div>
+            </div>` : `<div class="properties-heading">${label}${add}</div>`}
+        </section>`;
+}
+
 function renderLinks(element, links, batch) {
     const id = composerKey();
     const draft = linkDrafts[id] ||= { open: batch, id: null, title: '', url: '', description: '' };
@@ -1296,6 +1317,7 @@ function renderLinks(element, links, batch) {
     const composer = linkComposer(draft, batch, false, hideAddLink());
     const relationshipComposer = relationshipDraft ? linkComposer(relationshipDraft, false, true) : '';
     element.innerHTML = `
+        ${batch ? '' : propertiesCard(exhibit())}
         ${searchable ? `<div class="searchbox link-search">
             ${icon('search', 'search-icon')}
             <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
@@ -1313,6 +1335,17 @@ function renderLinks(element, links, batch) {
             <p id="link-no-results" class="empty" role="status" hidden>${esc(t('noLinkResults'))}</p>
             ${batch ? '' : renderLinkedExhibits(exhibit(), relationshipDraft, collapsed, relationshipComposer)}
         </div>`;
+    const propertyToggle = element.querySelector('[data-toggle-properties]');
+    propertyToggle?.addEventListener('click', () => {
+        const record = exhibit();
+        const key = record.stableId || record.id;
+        const body = element.querySelector('#exhibit-properties');
+        body.hidden = !body.hidden;
+        if (body.hidden) collapsedProperties.add(key);
+        else collapsedProperties.delete(key);
+        propertyToggle.setAttribute('aria-expanded', String(!body.hidden));
+        propertyToggle.closest('.properties-card').classList.toggle('properties-pill', body.hidden);
+    });
     const search = element.querySelector('#link-search');
     const empty = element.querySelector('#link-no-results');
     const form = element.querySelector('#link-form');
@@ -2091,6 +2124,44 @@ function editLink(id = null, relationship = false) {
     renderPanel();
     if (relationship) queueMicrotask(() => ($('#link-target + .select-button') || $('#link-target'))?.focus());
     else $('#link-title')?.focus();
+}
+
+function propertyDialog(index = null, removing = false) {
+    const record = exhibit();
+    if (!record || edit || isContentBatch()) return;
+    const properties = record.properties || [];
+    const previous = properties[index];
+    if (index !== null && !previous) return;
+    const title = removing ? 'removeProperty' : previous ? 'editProperty' : 'addProperty';
+    const fields = [['name', 'propertyName', 32], ['value', 'propertyValue', 64]];
+    const html = removing ? `<p>${esc(previous.name)}</p>` : fields.map(([field, label, limit]) => `<div class="field">
+        <label for="property-${field}">${esc(t(label))}</label>
+        <input id="property-${field}" name="${field}" value="${esc(previous?.[field] || '')}" aria-describedby="property-limit-${field}" autocomplete="off" required>
+        <p id="property-limit-${field}" class="small muted">${esc(t('propertyLimit').replace('{count}', limit))}</p>
+    </div>`).join('');
+    showDialog(title, html + footer(removing ? 'remove' : 'save'), async (form, element) => {
+        const next = [...properties];
+        if (removing) next.splice(index, 1);
+        else {
+            const entry = {};
+            for (const [field, , limit] of fields) {
+                const text = String(form.get(field) || '').trim();
+                if (!text || [...text].length > limit || /\p{Cc}/u.test(text)) throw Error('invalidProperty');
+                entry[field] = text;
+            }
+            if (previous) next[index] = entry;
+            else next.push(entry);
+        }
+        const result = await api.save({
+            action: 'putProperties', exhibitId: record.id, baseRevision: record.revision,
+            contentTag: record.contentTag, requestId: uid(), properties: next
+        });
+        closeDialog(element);
+        collapsedProperties.delete(record.stableId || record.id);
+        acceptSnapshot(result.snapshot);
+        if (selected === record.id) $('#inspector-content [data-add-property]')?.focus({ preventScroll: true });
+        announce(t('saved'));
+    }, `${title}:${record.id}:${encodeURIComponent(previous?.name || '')}`);
 }
 
 function deleteLink(id, relationship) {
@@ -3150,6 +3221,9 @@ document.addEventListener('click', async event => {
         if (element.dataset.floor) { changeFloor(element.dataset.floor); return; }
         if (element.dataset.renameExhibit) { renameExhibit(element.dataset.renameExhibit, origin); return; }
         if (element.dataset.trashExhibit) { removeExhibit(element.dataset.trashExhibit, origin); return; }
+        if (element.hasAttribute('data-add-property')) { propertyDialog(); return; }
+        if (element.dataset.editProperty !== undefined) { propertyDialog(Number(element.dataset.editProperty)); return; }
+        if (element.dataset.removeProperty !== undefined) { propertyDialog(Number(element.dataset.removeProperty), true); return; }
         if (element.dataset.deleteNote) { deleteNoteDialog(element.dataset.deleteNote); return; }
         if (element.dataset.language) { setLanguage(element.dataset.language); render(); return; }
         if (element.dataset.select) { select(element.dataset.select, 0, event.shiftKey, false, origin); return; }

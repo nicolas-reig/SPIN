@@ -504,3 +504,43 @@ test('the exhibit picker searches and ranks targets while regular links stay ava
         await context.close();
     }
 });
+
+test('the per-exhibit properties card stays first and supports adding, editing and removing values', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+        await page.getByRole('tab', { name: 'Documentation' }).click();
+        const card = page.locator('#inspector-content > .properties-card:first-child');
+        await card.getByRole('button', { name: 'Add property' }).waitFor();
+        assert.equal(await card.locator('[data-toggle-properties]').count(), 0);
+
+        await page.locator('#link-title').click();
+        await page.locator('#link-url').waitFor();
+        await card.getByRole('button', { name: 'Add property' }).click();
+        const dialog = page.locator('dialog');
+        await dialog.getByLabel('Property', { exact: true }).fill('Serial');
+        await dialog.getByLabel('Value', { exact: true }).fill('AX-007');
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await card.getByText('AX-007', { exact: true }).waitFor();
+        assert.equal(await page.locator('#link-url').isVisible(), true);
+        const toggle = card.getByRole('button', { name: 'Properties', exact: true });
+        await toggle.press('Enter');
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        assert.equal(await card.getByText('AX-007', { exact: true }).isHidden(), true);
+        await toggle.press('Enter');
+
+        await card.getByRole('button', { name: 'Edit property: Serial' }).click();
+        await dialog.getByLabel('Value', { exact: true }).fill('AX-009');
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await card.getByText('AX-009', { exact: true }).waitFor();
+        await card.getByRole('button', { name: 'Remove property: Serial' }).click();
+        await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+        await toggle.waitFor({ state: 'detached' });
+        await card.getByRole('button', { name: 'Add property' }).waitFor();
+    } finally {
+        await context.close();
+    }
+});

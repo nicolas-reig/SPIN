@@ -26,7 +26,7 @@ final class ApiError extends RuntimeException
  *     models: list<HardwareInstance>, placed: bool, views: stdClass, focusDirection: array{float, float, float}|null,
  *     revision: string, linkedExhibits: list<array{targetId: string, description: string}>,
  *     notes: list<array<string, mixed>>, links: list<array{id: string, title: string, url: string, description: string}>,
- *     contentTag: string
+ *     properties: list<array{name: string, value: string}>, contentTag: string
  * }
  * @phpstan-type Snapshot array{
  *     datasetKey: string, revision: string, structureRevision: string,
@@ -933,7 +933,7 @@ final class Store
         if (!is_string($action)) throw new ApiError('invalidInput');
         if ($action === 'hardwareChoice') return $this->recordHardwareChoice($payload['model'] ?? null);
         $relationship = in_array($action, ['putExhibitLink', 'deleteExhibitLink'], true);
-        $signed = !$relationship && !in_array($action, ['status', 'putLink', 'deleteLink'], true);
+        $signed = !$relationship && !in_array($action, ['status', 'putLink', 'deleteLink', 'putProperties'], true);
         $signature = $signed ? self::signature($payload['signature'] ?? null) : '';
         if (array_key_exists('targets', $payload)) {
             return $this->lock(fn() => $this->addBatchContent($payload, $signature, $uploads));
@@ -1023,15 +1023,17 @@ final class Store
      */
     private function mutateExhibit(string $id, array $record, array $payload, string $action, string $signature, array $uploads): void
     {
-        if (in_array($action, ['status', 'correctNote', 'deleteNote', 'putLink', 'deleteLink'], true) &&
+        if (in_array($action, ['status', 'correctNote', 'deleteNote', 'putLink', 'deleteLink', 'putProperties'], true) &&
             ($payload['baseRevision'] ?? null) !== $record['revision']) {
             throw new ApiError('conflict', 409);
         }
-        if (in_array($action, ['correctNote', 'deleteNote', 'putLink', 'deleteLink'], true) &&
+        if (in_array($action, ['correctNote', 'deleteNote', 'putLink', 'deleteLink', 'putProperties'], true) &&
             ($payload['contentTag'] ?? null) !== $record['contentTag']) {
             throw new ApiError('conflict', 409);
         }
-        if ($action === 'putLink') {
+        if ($action === 'putProperties') {
+            $this->human->putProperties($id, $payload['properties'] ?? null);
+        } elseif ($action === 'putLink') {
             $this->human->putLink(
                 $id,
                 isset($payload['linkId']) ? self::text($payload['linkId']) : null,

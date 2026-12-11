@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { before, after, test } from 'node:test';
 import { chromium } from 'playwright';
@@ -502,5 +502,207 @@ test('the exhibit picker searches and ranks targets while regular links stay ava
         assert.equal(await page.locator('#link-results > :last-child').getAttribute('class'), 'linked-exhibits');
     } finally {
         await context.close();
+    }
+});
+
+test('properties stay above the link composer and can be edited and reordered in place', async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    try {
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const exhibit = installation.fixture.exhibits.find(record => record.floor_id === installation.fixture.home_floor);
+        const file = path.join(installation.root, 'Exponate', exhibit.id, 'properties.json');
+        const readProperties = async () => JSON.parse(await readFile(file, 'utf8'));
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
+        const documentation = page.getByRole('tab', { name: 'Documentation' });
+        await documentation.click();
+        const card = page.locator('#inspector-content > .properties-card:first-child');
+        const add = card.getByRole('button', { name: 'Add property' });
+        const toggle = card.getByRole('button', { name: 'Properties', exact: true });
+        const names = card.getByRole('textbox', { name: 'Property', exact: true });
+        const values = card.getByRole('textbox', { name: 'Value', exact: true });
+        const save = async action => {
+            const response = page.waitForResponse(item => item.request().method() === 'POST' &&
+                item.request().postDataJSON().action === 'putProperties');
+            await action();
+            assert.equal((await response).ok(), true);
+            await page.locator('.properties-card:not([inert])').waitFor();
+        };
+
+        await add.waitFor();
+        assert.equal(await toggle.count(), 0);
+        await page.locator('#link-title').click();
+        await page.locator('#link-url').waitFor();
+        await add.click();
+        assert.equal(await names.first().evaluate(input => input === document.activeElement), true);
+        assert.equal(await names.first().inputValue(), '');
+        assert.equal(await values.first().inputValue(), '');
+        assert.equal(await page.locator('dialog[open]').count(), 0);
+        const firstName = names.first(), firstValue = values.first();
+        assert.equal(await firstValue.isDisabled(), true);
+        await firstName.fill('   ');
+        assert.equal(await firstValue.isDisabled(), true);
+        const nameBox = await firstName.boundingBox();
+        const valueBox = await firstValue.boundingBox();
+        const cardBox = await card.boundingBox();
+        const cardInset = await page.locator('#link-results .link-card').first().evaluate(element =>
+            parseFloat(getComputedStyle(element).paddingLeft));
+        const columnSplit = (nameBox.x + nameBox.width + valueBox.x) / 2;
+        assert.ok(Math.abs(nameBox.x - cardBox.x - cardInset) < 1, 'Rows share the documentation card inset');
+        assert.ok(Math.abs(columnSplit - cardBox.x - cardBox.width / 2) < 1, 'The column split is centered');
+        assert.equal(await firstName.evaluate(input => getComputedStyle(input).textAlign), 'right');
+        assert.ok(nameBox.height < 30, 'Single-line fields fit in a compact row');
+        assert.ok(valueBox.x - (nameBox.x + nameBox.width) < 2, 'The fields sit close together');
+        assert.equal(await firstName.evaluate(input => getComputedStyle(input, '::placeholder').opacity), '0.55');
+        assert.equal(await card.locator('[data-property-row]').first().evaluate(row => getComputedStyle(row).borderTopWidth), '0px');
+
+        const longName = 'W'.repeat(32), longValue = 'M'.repeat(64);
+        await firstName.fill(longName);
+        assert.equal(await firstValue.isEnabled(), true);
+        await firstValue.fill(longValue);
+        assert.ok((await firstName.boundingBox()).height > nameBox.height, 'Long names wrap');
+        assert.ok((await firstValue.boundingBox()).height > valueBox.height, 'Long values wrap');
+        assert.equal(await firstName.inputValue(), longName);
+        assert.equal(await firstValue.inputValue(), longValue);
+        const firstGrip = card.locator('.property-grip').first();
+        const gripOpacity = () => firstGrip.evaluate(button => getComputedStyle(button).opacity);
+        await firstValue.hover();
+        assert.equal(await gripOpacity(), '0', 'The grip stays hidden over a long name when hovering the value');
+        const longRow = await card.locator('[data-property-row]').first().boundingBox();
+        await page.mouse.move(longRow.x + 12, longRow.y + 3);
+        assert.equal(await gripOpacity(), '1', 'Hovering near the grip in X reveals it from anywhere in the row');
+        await firstValue.hover();
+        assert.equal(await gripOpacity(), '0');
+
+        const colon = name => name.evaluate(input => getComputedStyle(input.parentElement, '::before').content);
+        await names.first().fill('serial');
+        assert.equal(await colon(names.first()), '":"');
+        assert.equal(await names.first().inputValue(), 'serial');
+        await values.first().fill('AX-007');
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
+        assert.equal(await page.locator('#link-url').isVisible(), true);
+        await toggle.press('Enter');
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        assert.equal(await values.first().isHidden(), true);
+        await toggle.press('Enter');
+
+        await names.first().clear();
+        assert.equal(await values.first().isDisabled(), true);
+        assert.equal(await values.first().inputValue(), '');
+        await names.first().fill('Serial');
+        assert.equal(await values.first().inputValue(), 'AX-007', 'Renaming can retain the draft value');
+        await values.first().clear();
+        await names.first().focus();
+        assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
+        await values.first().fill('AX-009');
+        await save(() => add.click());
+        const updatedSerial = { name: 'Serial', value: 'AX-009' };
+        assert.deepEqual(await readProperties(), [updatedSerial], 'One click on + saves the edited value');
+        assert.equal(await names.nth(1).inputValue(), '');
+        assert.equal(await values.nth(1).inputValue(), '');
+        assert.equal(await names.nth(1).evaluate(input => input === document.activeElement), true);
+        await names.nth(1).fill('Location:');
+        assert.equal(await colon(names.nth(1)), 'none', 'A name containing a colon receives no suffix');
+        await values.nth(1).fill('North');
+        await save(() => values.nth(1).press('Enter'));
+        const location = { name: 'Location:', value: 'North' };
+        assert.deepEqual(await readProperties(), [updatedSerial, location]);
+        assert.equal(await names.nth(2).inputValue(), '');
+        assert.equal(await names.nth(2).evaluate(input => input === document.activeElement), true);
+
+        await values.first().fill('AX-010');
+        await save(() => values.first().press('Enter'));
+        const serial = { name: 'Serial', value: 'AX-010' };
+        assert.deepEqual(await readProperties(), [serial, location], 'The blank row remains a draft');
+        assert.equal(await names.nth(1).inputValue(), '', 'Enter inserts the blank immediately below the edited row');
+        assert.equal(await names.nth(1).evaluate(input => input === document.activeElement), true);
+        assert.equal(await names.nth(2).inputValue(), 'Location:');
+
+        const rows = card.locator('[data-property-row]');
+        const dropIndicator = card.locator('.property-drop-indicator');
+        await documentation.focus();
+        await rows.nth(2).waitFor({ state: 'detached' });
+        await add.click();
+        await names.nth(2).fill('énergie');
+        await values.nth(2).fill('120 W');
+        await save(() => documentation.focus());
+        const power = { name: 'Énergie', value: '120 W' };
+        assert.deepEqual(await readProperties(), [serial, location, power]);
+        const grip = rows.first().getByRole('button', { name: 'Reorder property Serial' });
+        const opacity = () => grip.evaluate(node => getComputedStyle(node).opacity);
+        await page.mouse.move(0, 0);
+        assert.equal(await opacity(), '0');
+        await values.first().hover();
+        assert.equal(await opacity(), '1', 'Hovering the value field reveals the handle for the entire row');
+        const gripFade = await grip.locator('.property-grip-background').evaluate(cover => getComputedStyle(cover).backgroundImage);
+        assert.match(gripFade, /^linear-gradient\(to right, rgb\(255, 255, 255\) 28px, rgba\(255, 255, 255, 0\)\)$/);
+        const source = await grip.boundingBox();
+        const originRow = await rows.first().boundingBox();
+        const target = await rows.nth(1).boundingBox();
+        const lastRow = await rows.nth(2).boundingBox();
+        const startY = source.y + source.height / 2;
+        const endY = target.y + target.height - 2;
+        await page.mouse.move(source.x + source.width / 2, startY);
+        await page.mouse.down();
+        const indicatorY = async () => {
+            const line = await dropIndicator.boundingBox();
+            return line.y + line.height / 2;
+        };
+        await page.mouse.move(target.x + 80, lastRow.y + lastRow.height - 2, { steps: 5 });
+        assert.ok(Math.abs(await indicatorY() - (lastRow.y + lastRow.height)) < 1, 'The line marks a drop after the last row');
+        await page.mouse.move(target.x + 80, endY, { steps: 5 });
+        assert.ok(Math.abs(await indicatorY() - lastRow.y) < 1, 'The line marks the boundary between the two remaining rows');
+        const dragged = await rows.first().boundingBox();
+        assert.ok(Math.abs(dragged.x - originRow.x) < 1, 'The row does not follow horizontal motion');
+        assert.ok(Math.abs(dragged.y - originRow.y - (endY - startY)) < 1, 'The row follows the cursor vertically');
+        assert.equal(await rows.first().evaluate(row => getComputedStyle(row).opacity), '0.8');
+        await page.mouse.up();
+        assert.equal(await card.locator('.property-row-dragging').count(), 0);
+        assert.equal(await dropIndicator.isHidden(), true);
+        assert.equal(await names.first().inputValue(), 'Location:');
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), [location, serial, power]);
+        await rows.first().getByRole('button').press('ArrowDown');
+        assert.equal(await names.first().inputValue(), 'Serial');
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), [serial, location, power]);
+
+        await values.first().clear();
+        await names.nth(1).clear();
+        await names.nth(2).clear();
+        await save(() => documentation.focus());
+        assert.deepEqual(await readProperties(), []);
+        await toggle.waitFor({ state: 'detached' });
+        await add.waitFor();
+    } finally {
+        await context.close();
+    }
+});
+
+test('deleting a recently created exhibit with only properties requires confirmation', async () => {
+    const exhibit = 'Properties only exhibit';
+    const folder = path.join(installation.root, 'Exponate', exhibit);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
+    await mkdir(folder);
+    try {
+        await writeFile(path.join(folder, '.exhibit.json'), JSON.stringify({ createdAt: new Date().toISOString() }));
+        await writeFile(path.join(folder, 'properties.json'), JSON.stringify([{ name: 'Serial', value: 'AX-007' }]));
+        await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
+        const page = await context.newPage();
+        await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit }));
+        await page.locator('#sidebar .app-menu summary').press('Enter');
+        await page.locator('.app-menu-popover.floating-popover [data-action="enterEdit"]').press('Enter');
+
+        const trash = page.locator('#sidebar [data-trash-exhibit=' + JSON.stringify(exhibit) + ']');
+        await trash.click();
+        const dialog = page.locator('dialog[open]');
+        await dialog.getByText('Saving will permanently delete this exhibit and its entire folder, including all posts, photos, links and properties.').waitFor();
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await trash.waitFor();
+        assert.equal(await dialog.count(), 0);
+    } finally {
+        await context.close();
+        await rm(folder, { recursive: true });
     }
 });

@@ -72,6 +72,7 @@ export function duplicateExhibit(record, records) {
     copy.notes = [];
     copy.links = [];
     copy.linkedExhibits = [];
+    copy.properties = [];
     copy.revision = null;
     copy.createdAt = new Date().toISOString();
     delete copy.contentTag;

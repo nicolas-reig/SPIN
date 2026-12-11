@@ -1438,6 +1438,205 @@ button.map-top-circle {
     margin-bottom: 10px;
 }
 
+.link-card.properties-card {
+    padding: 0;
+}
+
+.properties-pill {
+    border-radius: 999px;
+}
+
+.properties-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 36px;
+    padding: 0 12px 0 16px;
+    color: var(--muted);
+    font-size: .75rem;
+    font-weight: 600;
+}
+
+button.properties-heading {
+    background: transparent;
+    border-radius: inherit;
+}
+
+.properties-heading .disclosure-icon {
+    width: 14px;
+    height: 14px;
+    margin-inline-end: 10px;
+}
+
+.properties-heading[aria-expanded="true"] .disclosure-icon {
+    transform: rotate(90deg);
+}
+
+.properties-heading .icon-button,
+.properties-add .icon-button {
+    width: 34px;
+    min-height: 34px;
+    color: var(--muted);
+}
+
+.properties-body {
+    padding: 0 16px 4px;
+}
+
+.property-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+}
+
+/* The mirror sizes the editor to its soft-wrapped text. */
+.property-field {
+    display: grid;
+    min-width: 0;
+    font-size: .875rem;
+    line-height: 1.2;
+}
+
+.property-name {
+    font-weight: 600;
+    text-align: right;
+}
+
+.property-field-mirror,
+.property-field textarea {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 26px;
+    padding: 3px;
+    border: 1px solid transparent;
+    font: inherit;
+    text-align: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.property-field-mirror {
+    visibility: hidden;
+}
+
+.property-field-mirror::after {
+    content: " ";
+}
+
+.property-name[data-property-colon] {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.property-name[data-property-colon] textarea,
+.property-name[data-property-colon] .property-field-mirror {
+    padding-inline-end: 0;
+}
+
+.property-name[data-property-colon]::before {
+    content: ":";
+    grid-area: 1 / 2;
+    align-self: end;
+    padding: 4px 2px 4px 0;
+}
+
+.property-field textarea {
+    align-self: stretch;
+    overflow: hidden;
+    resize: none;
+    background: transparent;
+}
+
+.property-field textarea::placeholder {
+    opacity: .55;
+}
+
+.property-field textarea:enabled:hover,
+.property-field textarea:focus {
+    border-color: var(--line);
+}
+
+.property-grip {
+    position: absolute;
+    z-index: 1;
+    inset-inline-start: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 26px;
+    min-height: 26px;
+    color: var(--muted);
+    cursor: grab;
+    touch-action: none;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.property-row[data-grip-revealed]:hover .property-grip,
+.property-grip:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    background: transparent;
+}
+
+.property-grip-background {
+    position: absolute;
+    z-index: -1;
+    inset: 0 -16px 0 0;
+    border-radius: inherit;
+    background: linear-gradient(to right, #fff 28px, #fff0);
+    pointer-events: none;
+}
+
+.property-grip:active {
+    cursor: grabbing;
+}
+
+.property-row-dragging {
+    z-index: 2;
+    border-radius: 5px;
+    background: #fff;
+    box-shadow: var(--shadow);
+    opacity: .8;
+    pointer-events: none;
+    user-select: none;
+}
+
+.property-row-dragging .property-grip {
+    opacity: 1;
+}
+
+.properties-card:has(.property-row-dragging) {
+    cursor: grabbing;
+}
+
+.properties-list {
+    position: relative;
+}
+
+.property-drop-indicator {
+    position: absolute;
+    z-index: 3;
+    inset-inline: 0;
+    height: 2px;
+    transform: translateY(-50%);
+    border-radius: 999px;
+    background: var(--accent);
+    pointer-events: none;
+}
+
+.properties-error {
+    padding: 0 16px 8px;
+}
+
+.properties-add {
+    display: flex;
+    justify-content: flex-end;
+}
+
 .document-open {
     color: var(--ink);
     font-weight: 500;

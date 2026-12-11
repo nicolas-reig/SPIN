@@ -160,8 +160,20 @@ An exhibit can contain:
 | `Posts/` | Markdown posts. |
 | `Photos/` | Photos referenced from the Markdown posts. |
 | `Links/` | Windows `.url` documentation shortcuts. |
+| `properties.json` | Optional name/value pairs for the Properties card. |
 
 These subfolders can be absent or empty. Create a folder directly in the exhibits root to add an unplaced exhibit. Its directory name is its title. SPIN assigns an ID on first read and creates `.exhibit.json` if needed. Posts and documentation shortcuts are available immediately, with status **Ok**, no assigned floor and no hardware by default. The service account needs write access to assign IDs.
+
+Edit names and values directly in the Properties card. Enter a name to enable its value field. The first letter of a new or edited name is capitalized on save. Use **+** to save changes and add a blank row at the bottom. Press Enter in a value field to save and add a blank row directly below it. Changes also save when you leave the card. Clearing either field removes an existing row when the change saves. Drag a row by its handle, or focus the handle and use the Up or Down arrow key. Press Escape to discard unsaved changes.
+
+The Properties card at the top of Documentation reads `properties.json` from the exhibit folder. The file is a UTF-8 JSON array and the card follows its order. Each entry must have a nonblank string `name` (up to 32 Unicode characters) and `value` (up to 64). Names are unique regardless of capitalization. Use `[]` for an empty card. When joining exhibits with separate properties files, the retained folder uses `properties.json` and colliding files follow the normal numbered rename rule.
+
+```json
+[
+    { "name": "Serial number", "value": "DS-0042" },
+    { "name": "Service interval", "value": "6 months" }
+]
+```
 
 Use valid UTF-8 names compatible with Windows: avoid `<>:"/\|?*`, control characters (including DEL), surrounding whitespace, names starting with a dot, names ending in a dot, and reserved names such as `CON` or `NUL`. Names are limited to 160 UTF-8 bytes, including a file's extension when applicable. The reader skips noncanonical names rather than silently trimming them into a different path. Text entered through the app is still trimmed before a new name is validated. Avoid names that differ only in capitalization so the same dataset can be moved between operating systems.
 

@@ -27,6 +27,7 @@ import { cameraMode } from './camera.js';
 import { CameraControls } from './camera-controls.js';
 import { PanelMotion, inspectorContext } from './panel-motion.js';
 import { editHelp, displayTransformNumber, viewPresets, exhibitName, newExhibit, duplicateExhibit, rebaseEdit, editWasSaved } from './edit.js';
+import { bindPropertiesCard } from './properties-card.js';
 import { icon } from './icons.js';
 import { usesAccessibilityPalette, onColorModeChange } from './colors.js';
 import { safeUrl, documentUrl, opensInBrowser } from './domain.js';
@@ -88,6 +89,8 @@ let recoverableEdit = null;
 let drafts = Object.create(null), draftStore = null, cancelledDraft = null;
 let linkDrafts = Object.create(null), exhibitLinkDrafts = Object.create(null), dialogDrafts = Object.create(null);
 const linkSearches = Object.create(null), collapsedLinkGroups = Object.create(null), draftErrors = new Set();
+const collapsedProperties = new Set();
+let propertyDrafts = Object.create(null);
 const relationshipGroup = Symbol('linkedExhibits');
 function loadDrafts() {
     try {
@@ -96,6 +99,7 @@ function loadDrafts() {
     } catch { announce(t('draftFailed')); }
     try {
         drafts = Object.assign(Object.create(null), draftStore?.read('notes') || {});
+        propertyDrafts = Object.assign(Object.create(null), draftStore?.read('properties') || {});
         linkDrafts = Object.assign(Object.create(null), draftStore?.read('links') || {});
         exhibitLinkDrafts = Object.assign(Object.create(null), draftStore?.read('exhibitLinks') || {});
         dialogDrafts = Object.assign(Object.create(null), draftStore?.read('dialogs') || {});
@@ -501,7 +505,7 @@ function removeExhibit(id, origin = 'other') {
         announce(t('exhibitRemoved'), 'undo');
     };
     const createdAt = Date.parse(record.createdAt);
-    const needsWarning = record.notes.length || record.links.length || record.linkedExhibits?.length ||
+    const needsWarning = record.notes.length || record.links.length || record.linkedExhibits?.length || record.properties?.length ||
         !Number.isFinite(createdAt) || Date.now() - createdAt > 10 * 60 * 1000;
     if (!needsWarning) { remove(); return; }
     showDialog('deleteExhibit', `<p>${adaptiveExhibitName(record.name)}</p><p class="deletion-warning">${esc(t('deleteExhibitWarning'))}</p><p class="small muted deletion-hint">${esc(t('deleteOnSave'))}</p>${footer('deleteExhibit')}`, remove);
@@ -1292,6 +1296,35 @@ function linkComposer(draft, batch, relationship, hidden = false) {
     </form>`;
 }
 
+async function saveProperties(record, original, properties) {
+    const live = snapshot.exhibits.find(item => item.stableId === record.stableId);
+    if (!live || JSON.stringify(live.properties || []) !== JSON.stringify(original)) throw Error('conflict');
+    const result = await api.save({
+        action: 'putProperties', exhibitId: live.id, baseRevision: live.revision,
+        contentTag: live.contentTag, requestId: uid(), properties
+    });
+    acceptSnapshot(result.snapshot, { renderUI: false });
+    announce(t('saved'));
+    return properties;
+}
+
+function mountPropertiesCard(card, record) {
+    bindPropertiesCard(card, record, {
+        drafts: propertyDrafts, collapsed: collapsedProperties,
+        persist: () => saveDraftCategory('properties', propertyDrafts),
+        save: saveProperties, errorText,
+        afterCommit() {
+            const currentCard = $('#inspector-content .properties-card');
+            const current = exhibit();
+            if (currentCard && currentCard !== card && current?.stableId === record.stableId) {
+                const replacement = currentCard.cloneNode(false);
+                currentCard.replaceWith(replacement);
+                mountPropertiesCard(replacement, current);
+            }
+        }
+    });
+}
+
 function renderLinks(element, links, batch) {
     const id = composerKey();
     const draft = linkDrafts[id] ||= { open: batch, id: null, title: '', url: '', description: '' };
@@ -1310,6 +1343,7 @@ function renderLinks(element, links, batch) {
     const composer = linkComposer(draft, batch, false, hideAddLink());
     const relationshipComposer = relationshipDraft ? linkComposer(relationshipDraft, false, true) : '';
     element.innerHTML = `
+        ${batch ? '' : `<section class="link-card properties-card" aria-label="${esc(t('properties'))}"></section>`}
         ${searchable ? `<div class="searchbox link-search">
             ${icon('search', 'search-icon')}
             <input id="link-search" type="search" value="${esc(linkSearches[id] || '')}" placeholder="${esc(t('searchLinks'))}" aria-label="${esc(t('searchLinks'))}" aria-controls="link-results" autocomplete="off">
@@ -1327,6 +1361,7 @@ function renderLinks(element, links, batch) {
             <p id="link-no-results" class="empty" role="status" hidden>${esc(t('noLinkResults'))}</p>
             ${batch ? '' : renderLinkedExhibits(exhibit(), relationshipDraft, collapsed, relationshipComposer)}
         </div>`;
+    if (!batch) mountPropertiesCard(element.querySelector('.properties-card'), exhibit());
     const search = element.querySelector('#link-search');
     const empty = element.querySelector('#link-no-results');
     const form = element.querySelector('#link-form');
@@ -1706,7 +1741,7 @@ async function postNote(id) {
     }
 }
 
-function acceptSnapshot(value) {
+function acceptSnapshot(value, { renderUI = true } = {}) {
     snapshot = value;
     for (const record of value.exhibits) {
         const draft = drafts[record.id];
@@ -1716,13 +1751,14 @@ function acceptSnapshot(value) {
         edit.value.floors = structuredClone(value.floors);
         for (const record of edit.base.exhibits) {
             const live = value.exhibits.find(item => item.id === record.id);
-            if (live) { record.notes = live.notes; record.links = live.links; }
+            if (live) { record.notes = live.notes; record.links = live.links; record.properties = live.properties; }
         }
         for (const record of edit.value.exhibits) {
             const live = value.exhibits.find(item => item.id === record.id);
             if (live) {
                 const members = [live, ...(record.joinedFrom || []).map(id => value.exhibits.find(item => item.id === id))].filter(Boolean);
                 for (const key of ['notes', 'links']) record[key] = members.flatMap(item => item[key]);
+                record.properties = live.properties;
                 const base = edit.base.exhibits.find(item => item.id === record.id);
                 if (record.status === base?.status) {
                     record.status = live.status;
@@ -1730,7 +1766,7 @@ function acceptSnapshot(value) {
             }
         }
     }
-    render();
+    if (renderUI) render();
 }
 
 function renderMobile() {
@@ -2924,7 +2960,7 @@ async function refresh() {
 let fileRefreshInFlight = false;
 function canRefreshFromFiles() {
     return !document.hidden && !edit && !statusSaving && !$('#dialog').open &&
-        !document.activeElement?.closest('#note-form, .link-composer, #link-search, .searchable-selection-menu');
+        !document.activeElement?.closest('#note-form, .link-composer, .properties-card, #link-search, .searchable-selection-menu');
 }
 
 async function refreshFromFiles() {

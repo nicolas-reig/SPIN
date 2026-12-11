@@ -6,6 +6,9 @@ const attribute = value => String(value).replace(/[&"<>]/g, character => ({
 
 // Lucide archive/move/rotate and the supplied custom scale/transform SVGs.
 const customIcons = {
+    "grip-horizontal": [
+        ["path", {"d": "M5 9h.01M12 9h.01M19 9h.01M5 15h.01M12 15h.01M19 15h.01", "stroke-width": "3"}]
+    ],
     "archive": [
         ["rect", {"width": "20", "height": "5", "x": "2", "y": "3", "rx": "1"}],
         ["path", {"d": "M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"}]

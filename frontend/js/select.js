@@ -258,7 +258,7 @@ export function installSelects(readHardwareUsage) {
         if (activePopover && !activePopover.menu.contains(event.target) && !activePopover.summary.contains(event.target) && !active?.menu.contains(event.target)) closePopover();
     });
     document.addEventListener('click', event => {
-        const item = event.target.closest('button[data-action], button[data-add-hardware], button[data-duplicate-exhibit], button[data-trash-exhibit], button[data-remove-instance], button[data-duplicate-instance], button[data-correct], button[data-delete-note], button[data-delete-link], button[data-edit-link], a.menu-action[href]');
+        const item = event.target.closest('button[data-action], button[data-add-hardware], button[data-duplicate-exhibit], button[data-archive-exhibit], button[data-trash-exhibit], button[data-remove-instance], button[data-duplicate-instance], button[data-correct], button[data-delete-note], button[data-delete-link], button[data-edit-link], a.menu-action[href]');
         if (item && activePopover?.menu.contains(item)) closePopover(item.matches('a'));
     });
     document.addEventListener('keydown', event => {

@@ -42,7 +42,7 @@ export function viewPresets(record) {
 
 export function exhibitName(value) {
     const name = value.trim();
-    if (!name || new TextEncoder().encode(name).length > 160 || /[<>:"/\\|?*\x00-\x1f]/.test(name) ||
+    if (!name || /^archive$/i.test(name) || new TextEncoder().encode(name).length > 160 || /[<>:"/\\|?*\x00-\x1f]/.test(name) ||
         /^[.]/.test(name) || /[. ]$/.test(name) || /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(name)) {
         throw Error('invalidExhibitName');
     }
@@ -98,7 +98,7 @@ export function editWasSaved(session, live) {
     return changes.length > 0 && changes.every(change => {
         if (change.kind === 'walls') return equal(live.floors.find(floor => floor.id === change.id)?.walls, change.record);
         const records = live[change.kind];
-        if (change.op === 'delete') return targets.has(change.id) || !records.some(record => record.id === change.id);
+        if (change.op === 'delete' || change.op === 'archive') return targets.has(change.id) || !records.some(record => record.id === change.id);
         const target = change.record.name;
         const record = records.find(item => item.id === target);
         if (change.joins?.some(source => !targets.has(source.id) && records.some(item => item.id === source.id))) return false;
@@ -155,10 +155,12 @@ export function rebaseEdit(session, live, choices = {}) {
                 if (!exists) state.exhibits.push(record);
                 continue;
             }
-            if (change.op === 'delete') {
+            if (change.op === 'delete' || change.op === 'archive') {
                 if (!current) continue;
+                const archive = change.op === 'archive';
                 if ((!equal(structural(base), structural(current)) || base.contentTag !== current.contentTag) &&
-                    !choose(change, 'record', current, null)) continue;
+                    !choose(change, archive ? 'archive' : 'record', current, archive ? { archive: true } : null)) continue;
+                if (archive) (state.archivedExhibits ||= []).push(change.id);
                 state[change.kind] = state[change.kind].filter(record => record.id !== change.id);
             } else if (!base || !current) {
                 if ((!base && current || base && !current) && !choose(change, 'record', current, desired)) continue;

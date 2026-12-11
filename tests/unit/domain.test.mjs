@@ -107,3 +107,21 @@ test('discarding selected exhibits restores joined originals and leaves unrelate
     session.undo();
     assert.equal(session.value.exhibits.find(record => record.id === 'Alpha').name, 'Merged exhibit');
 });
+
+test('archiving an exhibit is an undoable structural change distinct from deleting it', () => {
+    const session = new EditSession(snapshot(['Alpha', 'Beta']));
+    session.change(state => {
+        state.archivedExhibits = ['Alpha'];
+        state.exhibits = [];
+    });
+    const changes = session.changes();
+    assert.deepEqual(changes[0], {
+        kind: 'exhibits', op: 'archive', id: 'Alpha',
+        baseRevision: 'revision-Alpha', contentTag: 'content-Alpha'
+    });
+    assert.equal(changes[1].op, 'delete');
+    session.undo();
+    assert.deepEqual(session.changes(), []);
+    session.redo();
+    assert.deepEqual(session.changes(), changes);
+});

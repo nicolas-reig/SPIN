@@ -21,6 +21,34 @@ function requestPayload(mixed $body): array
     return $payload;
 }
 
+function serveAsset(array $asset, array $query): never
+{
+    if (($_GET['view'] ?? '') === '1' && str_starts_with($asset['mime'], 'image/')) {
+        $src = 'api.php?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+        $src = htmlspecialchars($src, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $name = htmlspecialchars(basename($asset['path']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        header('Content-Type: text/html; charset=utf-8');
+        header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'");
+        echo <<<HTML
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>$name · SPIN</title>
+        <link rel="stylesheet" href="css/photo.css">
+    </head>
+    <body><img src="$src" alt="$name"></body>
+</html>
+HTML;
+    } else {
+        header('Content-Type: ' . $asset['mime']);
+        header("Content-Security-Policy: default-src 'none'");
+        readfile($asset['path']);
+    }
+    exit;
+}
+
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 try {
@@ -42,18 +70,14 @@ try {
     RequestCache::prune();
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if (($_GET['action'] ?? '') === 'photo') {
-            $a = $store->namedPhoto($_GET['exhibitId'] ?? '', $_GET['file'] ?? '');
-            header('Content-Type: ' . $a['mime']);
-            header('Content-Security-Policy: default-src \'none\'');
-            readfile($a['path']);
-            exit;
+            $exhibitId = $_GET['exhibitId'] ?? '';
+            $file = $_GET['file'] ?? '';
+            serveAsset($store->namedPhoto($exhibitId, $file), ['action' => 'photo', 'exhibitId' => $exhibitId, 'file' => $file]);
         }
         if (($_GET['action'] ?? '') === 'asset') {
-            $a = $store->asset($_GET['kind'] ?? '', $_GET['id'] ?? '');
-            header('Content-Type: ' . $a['mime']);
-            header('Content-Security-Policy: default-src \'none\'');
-            readfile($a['path']);
-            exit;
+            $kind = $_GET['kind'] ?? '';
+            $id = $_GET['id'] ?? '';
+            serveAsset($store->asset($kind, $id), ['action' => 'asset', 'kind' => $kind, 'id' => $id]);
         }
         $result = ($_GET['action'] ?? '') === 'receipt' ? ['applied' => $store->receipt($_GET['requestId'] ?? '')] : $store->snapshot();
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {

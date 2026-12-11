@@ -1,3 +1,13 @@
+export function notePhotoUrl(source, exhibitId) {
+    const match = /^\.\.\/Photos\/([^/?#]+)$/i.exec(source || '');
+    if (!match || !exhibitId) return null;
+    let name;
+    try { name = decodeURIComponent(match[1]); }
+    catch { return null; }
+    if (name.includes('/') || name.includes('\\') || name.includes('..')) return null;
+    return `api.php?action=photo&exhibitId=${encodeURIComponent(exhibitId)}&file=${encodeURIComponent(name)}`;
+}
+
 export function fileData(file, type = file.type) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();

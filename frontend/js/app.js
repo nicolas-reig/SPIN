@@ -18,7 +18,7 @@ import {
 } from './locale.js';
 import {
     escape as esc,
-    markdown
+    markdown, notePhoto
 } from './markdown.js';
 import { readNoteImage } from './images.js';
 import { createNoteEditor } from './editor.js';
@@ -1033,7 +1033,7 @@ function noteHTML(n, record, batch = false) {
                 <time class="note-date" datetime="${esc(n.at)}" title="${esc(date(n.at, true))}">${esc(date(n.at))}</time>
             </div>
             <div class="note-body">${markdown(n.body, record.id)}</div>
-            ${n.images.map(id => `<a href="api.php?action=asset&kind=image&id=${encodeURIComponent(id)}" target="_blank" rel="noopener"><img class="note-image" src="api.php?action=asset&kind=image&id=${encodeURIComponent(id)}" alt="${esc(t('image'))}" loading="lazy"></a>`).join('')}
+            ${n.images.map(id => notePhoto(`api.php?action=asset&kind=image&id=${encodeURIComponent(id)}`, t('image'))).join('')}
             ${correction || !batch ? `<div class="note-footer">
                 ${correction ? `<details class="edit-attribution"><summary>${esc(t('edited'))}</summary><p>${esc(t('editedBy'))} ${esc(correction.signature)} · ${esc(date(correction.at))}</p></details>` : '<span></span>'}
                 ${batch ? '' : `<div class="item-actions">

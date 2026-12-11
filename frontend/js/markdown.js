@@ -1,8 +1,13 @@
 import { defaultMarkdownParser } from '../vendor/editor.js';
 import { safeUrl, opensInBrowser } from './domain.js';
 import { escape } from './html.js';
+import { notePhotoUrl } from './images.js';
 
 export { escape } from './html.js';
+
+export function notePhoto(url, alt) {
+    return `<a href="${escape(url + '&view=1')}" target="_blank" rel="noopener noreferrer"><img class="note-image" src="${escape(url)}" alt="${escape(alt)}" loading="lazy"></a>`;
+}
 
 export function markdown(source, exhibitId = '') {
     function render(node) {
@@ -23,14 +28,9 @@ export function markdown(source, exhibitId = '') {
         if (node.type.name === 'horizontal_rule') return '<hr>';
         if (node.type.name === 'code_block') return `<pre><code>${content}</code></pre>`;
         if (node.type.name === 'image') {
-            const match = /^\.\.\/Photos\/([^/?#]+)$/i.exec(node.attrs.src || '');
-            if (!match || !exhibitId) return escape(node.attrs.alt || '');
-            let name;
-            try { name = decodeURIComponent(match[1]); }
-            catch { return escape(node.attrs.alt || ''); }
-            if (name.includes('/') || name.includes('\\') || name.includes('..')) return escape(node.attrs.alt || '');
-            const url = `api.php?action=photo&exhibitId=${encodeURIComponent(exhibitId)}&file=${encodeURIComponent(name)}`;
-            return `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer"><img class="note-image" src="${escape(url)}" alt="${escape(node.attrs.alt || '')}" loading="lazy"></a>`;
+            const url = notePhotoUrl(node.attrs.src, exhibitId);
+            const alt = node.attrs.alt || '';
+            return url ? notePhoto(url, alt) : escape(alt);
         }
         return content;
     }

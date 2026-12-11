@@ -508,6 +508,20 @@ function removeExhibit(id, origin = 'other') {
     $('#dialog button[type=submit]').className = 'danger';
 }
 
+function canArchiveExhibit(record) {
+    return record && !record.joinedFrom?.length && edit?.base.exhibits.some(item => item.id === record.id);
+}
+
+function archiveExhibit(id, origin) {
+    if (!edit || editSave?.saving || !canArchiveExhibit(data().exhibits.find(item => item.id === id))) return;
+    map?.cancelTransform();
+    applyEdit(state => {
+        (state.archivedExhibits ||= []).push(id);
+        state.exhibits = state.exhibits.filter(item => item.id !== id);
+    }, { rebuild: true, origin });
+    announce(t('exhibitArchived'), 'undo');
+}
+
 function deleteNoteDialog(noteId) {
     const record = structuredClone(exhibit());
     const note = record.notes.find(n => n.id === noteId);
@@ -740,7 +754,7 @@ function renderList() {
         <div class="exhibit-entry ${isSelected(e.id) ? 'active' : ''}">
             <button type="button" class="exhibit-row ${isSelected(e.id) ? 'active' : ''}" data-select="${esc(e.id)}" aria-label="${esc(displayName(e))}" aria-pressed="${isSelected(e.id)}" title="${esc([...details, t('multiSelectHint')].join(' · '))}"></button>
             ${exhibitLabel(e, true)}
-            ${e.id === selected && editSelection.size === 1 ? `<div class="item-actions exhibit-actions"><button type="button" class="icon-button" data-duplicate-exhibit="${esc(e.id)}" aria-label="${esc(t('duplicate') + ': ' + displayName(e))}" ${editHelp('duplicateExhibitHint')}>${icon('copy-plus')}</button><button type="button" class="icon-button danger" data-trash-exhibit="${esc(e.id)}" aria-label="${esc(t('deleteExhibit') + ': ' + displayName(e))}" ${editHelp('removeExhibitHint')}>${icon('trash')}</button></div>` : ''}
+            ${e.id === selected && editSelection.size === 1 ? `<div class="item-actions exhibit-actions"><button type="button" class="icon-button" data-duplicate-exhibit="${esc(e.id)}" aria-label="${esc(t('duplicate') + ': ' + displayName(e))}" ${editHelp('duplicateExhibitHint')}>${icon('copy-plus')}</button>${canArchiveExhibit(e) ? `<button type="button" class="icon-button" data-archive-exhibit="${esc(e.id)}" aria-label="${esc(t('archiveExhibit') + ': ' + displayName(e))}" ${editHelp('archiveExhibitHint')}>${icon('archive')}</button>` : ''}<button type="button" class="icon-button danger" data-trash-exhibit="${esc(e.id)}" aria-label="${esc(t('deleteExhibit') + ': ' + displayName(e))}" ${editHelp('removeExhibitHint')}>${icon('trash')}</button></div>` : ''}
         </div>`;
         return `
         <div class="exhibit-entry"><button type="button" class="exhibit-row ${active ? 'active' : ''}" data-select="${esc(e.id)}" aria-pressed="${active}" title="${esc([...details, t('multiSelectHint')].join(' · '))}">
@@ -2805,7 +2819,7 @@ function cancelEditSignature() {
 
 async function editSaveApplied(session, live, requestId) {
     if (!editWasSaved(session, live)) return false;
-    return !session.changes().some(change => change.joins?.length) || Boolean(requestId && await api.receipt(requestId));
+    return !session.changes().some(change => change.joins?.length || change.op === 'archive') || Boolean(requestId && await api.receipt(requestId));
 }
 
 async function reconcileCancelledSave(session, requestId) {
@@ -2865,6 +2879,7 @@ async function structureConflict(expectedSave = null) {
 function conflictValue(value) {
     if (value == null) return t('deletedRecord');
     if (typeof value !== 'object') return String(value);
+    if (value.archive) return t('exhibitArchived');
     if (value.wallNames) return value.wallNames.join('\n') || t('chooseWall');
     if (value.joinMembers) return value.joinMembers.map(record => record.name + '\n' +
         t('modelInstances') + ': ' + record.models.length + ' · ' + t('notes') + ': ' + record.notes.length + ' · ' + t('documentation') + ': ' + record.links.length).join('\n\n');
@@ -2878,7 +2893,7 @@ function conflictValue(value) {
 }
 
 function renderEditConflict() {
-    const labels = { name: 'name', floorId: 'floor', models: 'modelInstances', transform: 'placement', 'views.2D': 'view2D', 'views.3D': 'view3D', record: 'editExhibit', join: 'join', walls: 'wallEditor' };
+    const labels = { name: 'name', floorId: 'floor', models: 'modelInstances', transform: 'placement', 'views.2D': 'view2D', 'views.3D': 'view3D', record: 'editExhibit', archive: 'archiveExhibit', join: 'join', walls: 'wallEditor' };
     const ready = editConflict.conflicts.every(item => editConflict.choices[item.key]);
     $('#inspector').innerHTML = `<div class="inspector-header"><h1>${esc(t('resolveChanges'))}</h1></div><div class="panel-content"><form id="conflict-form" novalidate>${editConflict.conflicts.map((item, index) => `<article class="conflict-card"><h3>${item.kind === 'exhibits' ? adaptiveExhibitName(item.id) : esc(item.id)}</h3>${item.yours === null && item.current ? `<p class="deletion-warning">${esc(t('deleteExhibitWarning'))}</p>` : ''}<p class="small muted">${esc(t(labels[item.field] || 'placement'))}</p>${item.field === 'join' ? `<p class="small muted">${esc(t(item.unavailable ? 'joinMissing' : 'joinConflictHint'))}</p>` : ''}<div class="conflict-values"><div><span class="small muted">${esc(t('current'))}</span><p>${esc(conflictValue(item.current))}</p></div><div><span class="small muted">${esc(t('yours'))}</span><p>${esc(conflictValue(item.yours))}</p></div></div><label class="sr-only" for="conflict-${index}">${esc(t('chooseVersion'))}</label><select id="conflict-${index}" data-conflict-key="${esc(item.key)}">${options([['', t('chooseVersion')], ['current', t('keepCurrent')], ...(item.unavailable ? [] : [['mine', t('useMine')]])], editConflict.choices[item.key] || '')}</select></article>`).join('')}<div class="creation-actions">${button('cancel', 'cancelConflict', 'quiet')}<button type="submit" class="primary" id="resolve-edit" ${ready ? '' : 'disabled'}>${esc(t('resolveChanges'))}</button></div></form></div>`;
     $('#conflict-form').addEventListener('change', event => {
@@ -3149,6 +3164,7 @@ document.addEventListener('click', async event => {
         }
         if (element.dataset.floor) { changeFloor(element.dataset.floor); return; }
         if (element.dataset.renameExhibit) { renameExhibit(element.dataset.renameExhibit, origin); return; }
+        if (element.dataset.archiveExhibit) { archiveExhibit(element.dataset.archiveExhibit, origin); return; }
         if (element.dataset.trashExhibit) { removeExhibit(element.dataset.trashExhibit, origin); return; }
         if (element.dataset.deleteNote) { deleteNoteDialog(element.dataset.deleteNote); return; }
         if (element.dataset.language) { setLanguage(element.dataset.language); render(); return; }

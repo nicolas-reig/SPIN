@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 final class HumanFiles
 {
+    public const ARCHIVE_DIRECTORY = 'Archive';
+
     private RequestCache $requests;
 
     public function __construct(private readonly string $root, private readonly Files $files)
@@ -342,7 +344,7 @@ final class HumanFiles
     public function photo(string $id): array
     {
         foreach (scandir($this->root) ?: [] as $exhibit) {
-            if ($exhibit[0] === '.' || !is_dir($this->root . '/' . $exhibit) || is_link($this->root . '/' . $exhibit)) {
+            if ($exhibit[0] === '.' || strcasecmp($exhibit, self::ARCHIVE_DIRECTORY) === 0 || !is_dir($this->root . '/' . $exhibit) || is_link($this->root . '/' . $exhibit)) {
                 continue;
             }
             $name = $this->findPhoto($exhibit, $id);

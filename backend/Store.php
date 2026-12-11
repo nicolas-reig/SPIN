@@ -156,7 +156,11 @@ final class Store
         if (!is_string($value)) {
             throw new ApiError('invalidId');
         }
-        return HumanFiles::filename($value);
+        $name = HumanFiles::filename($value);
+        if (strcasecmp($name, HumanFiles::ARCHIVE_DIRECTORY) === 0) {
+            throw new ApiError('invalidExhibitName');
+        }
+        return $name;
     }
 
     private static function validStableId(mixed $value): bool
@@ -752,7 +756,7 @@ final class Store
             if ($kind === 'floors') {
                 throw new ApiError('assetsReadOnly');
             }
-            if ($kind !== 'exhibits' || !in_array($op, ['put', 'delete'], true)) {
+            if ($kind !== 'exhibits' || !in_array($op, ['put', 'delete', 'archive'], true)) {
                 throw new ApiError('invalidInput');
             }
             $id = self::exhibitId($change['id'] ?? null);
@@ -764,14 +768,19 @@ final class Store
             if ($old && ($change['baseRevision'] ?? null) !== $old['revision']) {
                 throw new ApiError('conflict', 409);
             }
-            if ($op === 'delete') {
+            if ($op === 'delete' || $op === 'archive') {
                 if (!$old) {
                     throw new ApiError('invalidInput');
                 }
                 if (($change['contentTag'] ?? null) !== $old['contentTag']) {
                     throw new ApiError('conflict', 409);
                 }
-                $operations[] = ['deleteExhibit', $id];
+                if ($op === 'archive') {
+                    $destination = $this->path($this->exhibits, HumanFiles::ARCHIVE_DIRECTORY . '/' . $id);
+                    $operations[] = ['archiveExhibit', $id, $destination];
+                } else {
+                    $operations[] = ['deleteExhibit', $id];
+                }
                 unset($names[$id]);
                 continue;
             }
@@ -827,6 +836,10 @@ final class Store
             [$op, $id] = $operation;
             if ($op === 'deleteExhibit') {
                 $this->files->removeTree($this->path($this->exhibits, $id));
+            } elseif ($op === 'archiveExhibit') {
+                $destination = $operation[2];
+                $this->files->directory(dirname($destination));
+                $this->files->move($this->path($this->exhibits, $id), $destination);
             } elseif ($op === 'putWalls') {
                 $this->files->write($this->path($this->assets, 'Floors/' . $id . '/walls.svg'), $operation[2]);
             }
@@ -945,7 +958,8 @@ final class Store
             }
             return ['saved' => true, 'requestId' => $payload['requestId'], 'snapshot' => $this->snapshot()];
         });
-        if ($action === 'structure' && array_filter($payload['changes'] ?? [], fn($change) => !empty($change['joins']) || ($change['kind'] ?? '') === 'walls')) {
+        if ($action === 'structure' && array_filter($payload['changes'] ?? [], fn($change) => !empty($change['joins']) ||
+            ($change['kind'] ?? '') === 'walls' || ($change['op'] ?? '') === 'archive')) {
             try { $requests->remember($payload['requestId'], $fingerprint); }
             catch (Throwable $error) { error_log('Save receipt unavailable: ' . $error->getMessage()); }
         }

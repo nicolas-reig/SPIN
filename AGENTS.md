@@ -26,6 +26,7 @@
 
 ## Tests and verification
 
+- Limit local verification to static review and analysis of the diff, source, tests, and configuration. Do not run test commands, build or launch the app for verification, or run browser, screenshot, or performance checks locally. This includes `node tests/check-source.mjs`, which runs tests as well as static checks.
+- Use automated GitHub Actions CI for test execution. Review the pull request’s `CI / required` result and relevant job logs. If CI has not run or does not cover a check, report it as unverified rather than running it locally. See [test setup](tests/README.md) for what the checks cover.
 - When a change intentionally alters behavior covered by a test, update the affected tests and fixtures in the same commit as the implementation. Preserve unrelated assertions and fix unintended regressions in the implementation. Add focused coverage when a new behavior or regression warrants it.
-- Run `node tests/check-source.mjs` for JavaScript and PHP syntax, unit, and file-contract checks. With the Python test requirements installed, `npm --prefix tests test` also exercises the test fixtures, PHP transport, and screenshot comparator. Run `npm --prefix tests run test:browser` for desktop and mobile interaction changes with Chromium. See [test setup](tests/README.md).
-- Use synthetic data with varied floor numbers, geometry, and filenames. Verify changes to interaction and rendering in the running app. Use comparable conditions and a fixed baseline for visual or performance claims. Report any checks you could not run.
+- Use synthetic data with varied floor numbers, geometry, and filenames. Verify interaction and rendering changes through automated CI coverage. Use comparable conditions and a fixed baseline for visual or performance claims.

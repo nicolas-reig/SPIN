@@ -541,7 +541,11 @@ test('properties stay above the link composer and can be edited and reordered in
         const nameBox = await firstName.boundingBox();
         const valueBox = await firstValue.boundingBox();
         const cardBox = await card.boundingBox();
-        assert.ok(Math.abs(nameBox.x - cardBox.x) < 1, 'The name field reaches the card edge');
+        const cardInset = await page.locator('#link-results .link-card').first().evaluate(element =>
+            parseFloat(getComputedStyle(element).paddingLeft));
+        const columnSplit = (nameBox.x + nameBox.width + valueBox.x) / 2;
+        assert.ok(Math.abs(nameBox.x - cardBox.x - cardInset) < 1, 'Rows share the documentation card inset');
+        assert.ok(Math.abs(columnSplit - cardBox.x - cardBox.width / 2) < 1, 'The column split is centered');
         assert.equal(await firstName.evaluate(input => getComputedStyle(input).textAlign), 'right');
         assert.equal(await card.locator('[data-property-row]').first().evaluate(row => getComputedStyle(row).borderTopWidth), '0px');
 
@@ -553,7 +557,10 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await firstName.inputValue(), longName);
         assert.equal(await firstValue.inputValue(), longValue);
 
+        const colon = name => name.evaluate(input => getComputedStyle(input.parentElement, '::before').content);
         await names.first().fill('Serial');
+        assert.equal(await colon(names.first()), '":"');
+        assert.equal(await names.first().inputValue(), 'Serial');
         await values.first().fill('AX-007');
         await save(() => documentation.focus());
         assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
@@ -568,11 +575,12 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.deepEqual(await readProperties(), [{ name: 'Serial', value: 'AX-007' }]);
         await values.first().fill('AX-009');
         await add.click();
-        await names.nth(1).fill('Location');
+        await names.nth(1).fill('Location:');
+        assert.equal(await colon(names.nth(1)), 'none', 'A name containing a colon receives no suffix');
         await values.nth(1).fill('North');
         await save(() => values.nth(1).press('Enter'));
         const serial = { name: 'Serial', value: 'AX-009' };
-        const location = { name: 'Location', value: 'North' };
+        const location = { name: 'Location:', value: 'North' };
         assert.deepEqual(await readProperties(), [serial, location]);
 
         const rows = card.locator('[data-property-row]');
@@ -582,14 +590,15 @@ test('properties stay above the link composer and can be edited and reordered in
         assert.equal(await opacity(), '0');
         await values.first().hover();
         assert.equal(await opacity(), '1', 'Hovering the value field reveals the handle for the entire row');
-        assert.equal(await grip.evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(255, 255, 255)');
+        const gripFade = await grip.evaluate(button => getComputedStyle(button, '::before').backgroundImage);
+        assert.match(gripFade, /^linear-gradient\(to right, rgb\(255, 255, 255\) 28px, rgba\(255, 255, 255, 0\)\)$/);
         const source = await grip.boundingBox();
         const target = await rows.nth(1).boundingBox();
         await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
         await page.mouse.down();
         await page.mouse.move(target.x + 12, target.y + target.height - 2, { steps: 5 });
         await page.mouse.up();
-        assert.equal(await names.first().inputValue(), 'Location');
+        assert.equal(await names.first().inputValue(), 'Location:');
         await save(() => documentation.focus());
         assert.deepEqual(await readProperties(), [location, serial]);
         await rows.first().getByRole('button').press('ArrowDown');

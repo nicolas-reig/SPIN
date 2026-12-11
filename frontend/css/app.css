@@ -1481,13 +1481,13 @@ button.properties-heading {
 }
 
 .properties-body {
-    padding: 0 12px 4px 0;
+    padding: 0 16px 4px;
 }
 
 .property-row {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
     gap: 6px;
 }
@@ -1525,6 +1525,22 @@ button.properties-heading {
     visibility: hidden;
 }
 
+.property-name[data-property-colon] {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.property-name[data-property-colon] textarea,
+.property-name[data-property-colon]::after {
+    padding-inline-end: 0;
+}
+
+.property-name[data-property-colon]::before {
+    content: ":";
+    grid-area: 1 / 2;
+    align-self: end;
+    padding: 9px 7px 9px 0;
+}
+
 .property-field textarea {
     align-self: stretch;
     overflow: hidden;
@@ -1556,7 +1572,17 @@ button.properties-heading {
 .property-grip:focus-visible {
     opacity: 1;
     pointer-events: auto;
-    background: #fff;
+    background: transparent;
+}
+
+.property-grip::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0 -16px 0 0;
+    border-radius: inherit;
+    background: linear-gradient(to right, #fff 28px, #fff0);
+    pointer-events: none;
+    content: "";
 }
 
 .property-grip:active {

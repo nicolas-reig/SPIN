@@ -4,6 +4,7 @@ import { t } from './locale.js';
 
 const fields = [['name', 'propertyName', 32], ['value', 'propertyValue', 64]];
 const blank = () => ({ name: '', value: '', added: true });
+const hasDisplayColon = (field, text) => field === 'name' && Boolean(text.trim()) && !text.includes(':');
 
 export function bindPropertiesCard(card, record, { drafts, collapsed, persist, save, errorText, afterCommit }) {
     const key = record.stableId || record.id;
@@ -31,8 +32,9 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
                         <button type="button" class="icon-button property-grip" aria-label="${esc(t('reorderProperty').replace('{name}', name.trim() || String(index + 1)))}"
                             aria-describedby="property-reorder-hint">${icon('grip-horizontal')}</button>
                         ${fields.map(([field, label, limit]) => {
-                            const text = esc(field === 'name' ? name : value);
-                            return `<div class="property-field property-${field}" data-property-text="${text}">
+                            const valueText = field === 'name' ? name : value;
+                            const text = esc(valueText);
+                            return `<div class="property-field property-${field}" data-property-text="${text}" ${hasDisplayColon(field, valueText) ? 'data-property-colon' : ''}>
                                 <textarea data-property-field="${field}" rows="1" wrap="soft"
                                     aria-label="${esc(t(label))}" placeholder="${esc(t(label))}" maxlength="${limit * 2}"
                                     autocomplete="off">${text}</textarea>
@@ -95,7 +97,9 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             input.value = text;
             input.setSelectionRange(selectionStart, selectionEnd);
         }
-        input.parentElement.dataset.propertyText = text;
+        const container = input.parentElement;
+        container.dataset.propertyText = text;
+        container.toggleAttribute('data-property-colon', hasDisplayColon(field, text));
         const current = startDraft();
         current.rows[input.closest('[data-property-row]').dataset.propertyRow][field] = text;
         delete current.error;

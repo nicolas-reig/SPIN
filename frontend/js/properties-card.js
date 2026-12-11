@@ -76,7 +76,7 @@ export function bindPropertiesCard(card, record, { drafts, collapsed, persist, s
             if (name && value) {
                 const property = { name, value };
                 complete.push(property);
-                rows.push(property);
+                rows.push({ ...property });
             } else if (row.added && (name || value)) rows.push(row);
             if (index === addAfter) newRowIndex = rows.length;
         }

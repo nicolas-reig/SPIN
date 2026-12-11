@@ -1246,6 +1246,7 @@ button.map-top-circle {
 
 .note-image {
     width: 100%;
+    height: auto;
     max-height: 300px;
     object-fit: contain;
     border-radius: 6px;

@@ -5,6 +5,7 @@ import {
     wrappingInputRule, textblockTypeInputRule, undoInputRule
 } from '../vendor/editor.js';
 import { safeUrl } from './domain.js';
+import { notePhotoUrl } from './images.js';
 
 export function createNoteEditor(host, { value, label, placeholder, onChange, onFocus, onLink, exhibitId = '', disabled = false }) {
     const markRule = (pattern, type) => new InputRule(pattern, (state, match, start, end) => {
@@ -36,14 +37,10 @@ export function createNoteEditor(host, { value, label, placeholder, onChange, on
         nodeViews: {
             image(node) {
                 const image = document.createElement('img');
-                const match = /^\.\.\/Photos\/([^/?#]+)$/i.exec(node.attrs.src || '');
-                if (match && exhibitId) {
-                    try {
-                        const name = decodeURIComponent(match[1]);
-                        if (!name.includes('/') && !name.includes('\\') && !name.includes('..')) {
-                            image.src = `api.php?action=photo&exhibitId=${encodeURIComponent(exhibitId)}&file=${encodeURIComponent(name)}`;
-                        }
-                    } catch {}
+                const url = notePhotoUrl(node.attrs.src, exhibitId);
+                if (url) {
+                    image.src = url;
+                    image.className = 'note-image';
                 }
                 image.alt = node.attrs.alt || '';
                 return { dom: image };
@@ -74,7 +71,8 @@ export function createNoteEditor(host, { value, label, placeholder, onChange, on
     });
     function update() {
         const state = view.state;
-        host.classList.toggle('is-empty', !state.doc.textContent && state.doc.childCount === 1);
+        host.classList.toggle('is-empty', state.doc.childCount === 1 && state.doc.firstChild.isTextblock &&
+            state.doc.firstChild.content.size === 0);
         for (const button of host.closest('form').querySelectorAll('[data-format]')) {
             const mark = button.dataset.format === 'bold' ? schema.marks.strong : button.dataset.format === 'italic' ? schema.marks.em : null;
             let parent = state.selection.$from;

@@ -15,8 +15,7 @@ before(async () => {
     const exhibit = path.join(installation.root, 'Exponate', first.id);
     const links = path.join(exhibit, 'Links');
     await mkdir(path.join(exhibit, 'Photos'));
-    await writeFile(path.join(exhibit, 'Photos', 'Test photo.png'), testPhoto);
-    await writeFile(path.join(exhibit, 'Posts', 'Editor 11_11_2026 12.00.md'), '![Test photo](../Photos/Test%20photo.png)\n');
+    await writeFile(path.join(exhibit, 'Posts', 'Editor 11_11_2026 12.00.md'), '![Test photo](../Photos/Test%20photo%20%26%20panel.png)\n');
     for (const [title, url, description = ''] of [
         ['Visual documentation', 'https://example.invalid/first-manual'],
         ['Warranty', 'HTTPS://example.invalid/warranty', 'Replacement parts'],
@@ -33,6 +32,21 @@ before(async () => {
         args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--force-color-profile=srgb'],
         ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
     });
+    const fixturePage = await browser.newPage();
+    try {
+        const png = await fixturePage.evaluate(() => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1200;
+            canvas.height = 2400;
+            const paint = canvas.getContext('2d');
+            paint.fillStyle = '#224466';
+            paint.fillRect(0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/png').split(',')[1];
+        });
+        await writeFile(path.join(exhibit, 'Photos', 'Test photo & panel.png'), Buffer.from(png, 'base64'));
+    } finally {
+        await fixturePage.close();
+    }
 }, { timeout: 20000 });
 
 after(async () => {
@@ -70,7 +84,7 @@ test('each added exhibit slides in once the service inspector is stacked', async
     }
 });
 
-test('an inline post correction pairs Cancel and Save below the rich text controls', async () => {
+test('inline post correction keeps photo styling and published photos open centered', async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
     try {
         await context.addInitScript(() => localStorage.setItem('hub-language', 'en'));
@@ -78,11 +92,27 @@ test('an inline post correction pairs Cancel and Save below the rich text contro
         const page = await context.newPage();
         await page.goto(origin + '/index.html?' + new URLSearchParams({ webgl: '1', exhibit: exhibit.id }));
         const post = page.locator('.note').first();
+        const publishedPhoto = post.getByRole('img', { name: 'Test photo' });
+        await publishedPhoto.scrollIntoViewIfNeeded();
+        const photoLayout = image => image.evaluate(async element => {
+            await element.decode();
+            const { width, height } = element.getBoundingClientRect();
+            const { borderRadius, objectFit } = getComputedStyle(element);
+            return { width, height, borderRadius, objectFit, available: element.closest('.note-body').clientWidth };
+        });
+        const publishedLayout = await photoLayout(publishedPhoto);
+        assert.ok(Math.abs(publishedLayout.width - publishedLayout.available) <= 1);
+        assert.equal(publishedLayout.height, 300);
         await post.locator('.note-options summary').click();
         await page.locator('[data-correct]:visible').click();
         const form = page.locator('#inspector-content > #composer-slot #note-form');
         await form.waitFor();
-        await form.getByRole('img', { name: 'Test photo' }).evaluate(image => image.decode());
+        const editorLayout = await photoLayout(form.getByRole('img', { name: 'Test photo' }));
+        assert.ok(Math.abs(editorLayout.width - editorLayout.available) <= 1);
+        assert.equal(editorLayout.height, publishedLayout.height);
+        assert.equal(editorLayout.borderRadius, publishedLayout.borderRadius);
+        assert.equal(editorLayout.objectFit, 'contain');
+        assert.equal(await form.locator('#note-editor.is-empty').count(), 0);
         assert.deepEqual(await form.locator('[data-format]').evaluateAll(buttons => buttons.map(button => button.dataset.format)),
             ['bold', 'italic', 'heading', 'list', 'link']);
         assert.deepEqual(await form.locator('.correction-actions button').allTextContents(), ['Cancel', 'Save']);
@@ -90,6 +120,23 @@ test('an inline post correction pairs Cancel and Save below the rich text contro
         await form.getByRole('button', { name: 'Cancel' }).click();
         await post.waitFor();
         assert.equal(await page.locator('.note-correction-form').count(), 0);
+
+        const opening = page.waitForEvent('popup');
+        await publishedPhoto.click();
+        const viewer = await opening;
+        const photo = viewer.getByRole('img', { name: 'Test photo & panel.png' });
+        for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 700 }]) {
+            await viewer.setViewportSize(viewport);
+            const rect = await photo.evaluate(async element => {
+                await element.decode();
+                const { width, height, x, y } = element.getBoundingClientRect();
+                return { width, height, x, y };
+            });
+            assert.ok(Math.abs(rect.width / rect.height - 0.5) < 0.01, 'The viewer preserves the aspect ratio');
+            assert.ok(rect.width <= viewport.width && rect.height <= viewport.height, 'The photo fits the viewport');
+            assert.ok(Math.abs(rect.x + rect.width / 2 - viewport.width / 2) <= 1, 'The photo is centered horizontally');
+            assert.ok(Math.abs(rect.y + rect.height / 2 - viewport.height / 2) <= 1, 'The photo is centered vertically');
+        }
     } finally {
         await context.close();
     }
